@@ -10,7 +10,8 @@ import { formatDownloads, formatDate, formatBytes, timeAgo } from "@/lib/utils";
 import { renderMarkdown } from "@/lib/markdown";
 import { advisoriesFor, ratingSummary } from "@/lib/catalog";
 import { ratingsOf } from "@/lib/community";
-import { currentUser } from "@/lib/auth/session";
+import { currentAccount } from "@/lib/auth/session";
+import { SECURITY_URL, signInHref } from "@/lib/account-links";
 import { source } from "@/lib/sources";
 import { RateForm, ReportForm } from "./forms";
 import { InstallButton, InstallHelp } from "@/components/install-button";
@@ -132,7 +133,8 @@ export default async function ExtensionDetailPage({ params }: Props) {
   const advisories = advisoriesFor(extension.id).map((a) => ({ ...a, affectsLatest: latestVersion ? advisoriesFor(extension.id, latestVersion.version).some((x) => x.id === a.id) : false }));
   const rating = ratingSummary([extension.id]).get(extension.id);
   const reviews = ratingsOf(extension.id, 20);
-  const user = await currentUser();
+  const account = await currentAccount();
+  const user = account?.author ?? null;
   const pictures = [
     ...extension.screenshots.map((s) => ({ key: s.id, path: s.path, caption: s.altText || null, alt: s.altText || `${extension.name} screenshot` })),
     ...extension.themePreviews.map((p) => ({
@@ -262,7 +264,13 @@ export default async function ExtensionDetailPage({ params }: Props) {
                   <p style={{ whiteSpace: "pre-wrap" }}>{r.body}</p>
                 </blockquote>
               ))}
-              {user ? <RateForm slug={extension.slug} /> : <p className="bw-help"><a className="bw-link" href={`/api/v1/auth/github?returnTo=${encodeURIComponent(`/extension/${extension.slug}`)}`}>Sign in with GitHub</a> to rate it.</p>}
+              {user ? (
+                <RateForm slug={extension.slug} />
+              ) : account?.noAuthor === "no_github" ? (
+                <p className="bw-help">Rating needs GitHub linked to your Bulwark account. <a className="bw-link" href={SECURITY_URL}>Link GitHub</a>, then <a className="bw-link" href={signInHref(`/extension/${extension.slug}`)}>sign in again</a>.</p>
+              ) : account ? null : (
+                <p className="bw-help"><a className="bw-link" href={signInHref(`/extension/${extension.slug}`)}>Sign in</a> to rate it.</p>
+              )}
             </section>
 
             <section>

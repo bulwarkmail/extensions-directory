@@ -20,7 +20,7 @@ export const dynamic = "force-dynamic";
 export default async function DashboardPage() {
   const user = await currentUser();
   if (!user) {
-    return <SignInPrompt title="Sign in to see your extensions." text="The dashboard is where you publish versions, set up publishing from CI and follow reviews. It uses your GitHub account." returnTo="/dashboard" />;
+    return <SignInPrompt title="Sign in to see your extensions." text="The dashboard is where you publish versions, set up publishing from CI and follow reviews. It uses your Bulwark account with GitHub linked." returnTo="/dashboard" />;
   }
   const extensions = myExtensions(user.id);
   const recent = mySubmissions(user.id, 15);

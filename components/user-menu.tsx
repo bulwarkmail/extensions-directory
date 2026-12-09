@@ -1,13 +1,17 @@
 "use client";
 
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import { useRouter, usePathname } from "next/navigation";
-import { Github, LayoutDashboard, LogOut, Shield, User } from "lucide-react";
-import { ICON } from "@/components/icon";
+import { usePathname } from "next/navigation";
+import { ACCOUNT_URL, SECURITY_URL, signInHref } from "@/lib/account-links";
 
 export interface Me {
+  account?: {
+    name: string;
+    initials: string;
+    noAuthor: "no_github" | "banned" | "org" | null;
+  };
   author?: {
     id: string;
     githubLogin: string;
@@ -21,25 +25,49 @@ export interface Me {
   };
 }
 
-const ROLE_LABEL: Record<NonNullable<Me["admin"]>["role"], string> = {
-  reviewer: "Reviewer",
-  admin: "Admin",
-  super_admin: "Super admin",
-};
+/** The menu entries every Bulwark site shows, with the directory's own "Admin" first for staff. */
+export function AccountEntries({ me, onChoose, className, role }: { me: Me; onChoose: () => void; className: string; role?: "menuitem" }) {
+  const pathname = usePathname();
+  return (
+    <>
+      {me.admin ? (
+        <Link href="/admin" className={className} role={role} onClick={onChoose}>
+          Admin
+        </Link>
+      ) : null}
+      <a href={ACCOUNT_URL} className={className} role={role} onClick={onChoose}>
+        Account
+      </a>
+      <Link href="/dashboard" className={className} role={role} onClick={onChoose}>
+        Extensions
+      </Link>
+      <a href={SECURITY_URL} className={className} role={role} onClick={onChoose}>
+        Sign-in and security
+      </a>
+      {/* A form post: the sign-out route checks the origin, then sends the
+          browser on to the licence portal's sign-out. */}
+      <form method="post" action="/api/v1/auth/logout" className="dx-menu-form">
+        <input type="hidden" name="returnTo" value={pathname} />
+        <button type="submit" className={className} role={role}>
+          Sign out
+        </button>
+      </form>
+    </>
+  );
+}
 
 /**
  * The account control in the nav. Signed out it is a "Sign in" button;
- * signed in it is a 36px square with the author's initial that opens a
- * menu. The menu is rendered into <body> so it sits on the page ground with
- * page tokens, not on the field. Keyboard: Enter, Space or ArrowDown open
- * it on the first item, ArrowUp on the last; arrows, Home and End move;
- * Escape and Tab close it and Escape returns focus to the button.
+ * signed in it is a ghost button with the initials and first name that opens
+ * the account menu. The menu is rendered into <body> so it sits on the page
+ * ground with page tokens, not on the field. Keyboard: Enter, Space or
+ * ArrowDown open it on the first item, ArrowUp on the last; arrows, Home and
+ * End move; Escape and Tab close it and Escape returns focus to the button.
+ * On phones the entries are in the open mobile menu instead (nav-header.tsx).
  */
-export function UserMenu({ me, loading, onSignedOut }: { me: Me | null; loading: boolean; onSignedOut: () => void }) {
+export function UserMenu({ me, loading }: { me: Me | null; loading: boolean }) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ top: number; right: number } | null>(null);
-  const [signingOut, setSigningOut] = useState(false);
-  const router = useRouter();
   const pathname = usePathname();
   const buttonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -48,12 +76,14 @@ export function UserMenu({ me, loading, onSignedOut }: { me: Me | null; loading:
 
   const place = () => {
     const r = buttonRef.current?.getBoundingClientRect();
-    if (r) setPos({ top: r.bottom + 8, right: Math.max(8, window.innerWidth - r.right) });
+    if (r) setPos({ top: r.bottom, right: Math.max(8, window.innerWidth - r.right) });
   };
 
-  useLayoutEffect(() => {
-    if (open) place();
-  }, [open]);
+  const openMenu = (focus: "first" | "last") => {
+    focusOnOpen.current = focus;
+    place();
+    setOpen(true);
+  };
 
   // Move focus into the menu once it has been placed and rendered.
   const placed = open && pos !== null;
@@ -94,8 +124,7 @@ export function UserMenu({ me, loading, onSignedOut }: { me: Me | null; loading:
   const onButtonKey = (e: React.KeyboardEvent) => {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
-      focusOnOpen.current = e.key === "ArrowUp" ? "last" : "first";
-      setOpen(true);
+      openMenu(e.key === "ArrowUp" ? "last" : "first");
     }
   };
 
@@ -116,56 +145,39 @@ export function UserMenu({ me, loading, onSignedOut }: { me: Me | null; loading:
     } else if (e.key === "Tab") close(false);
   };
 
-  async function signOut() {
-    setSigningOut(true);
-    try {
-      await fetch("/api/v1/auth/logout", { method: "POST" });
-    } finally {
-      onSignedOut();
-      setOpen(false);
-      setSigningOut(false);
-      if (pathname.startsWith("/admin")) {
-        router.push("/");
-      } else {
-        router.refresh();
-      }
-    }
-  }
-
   if (loading) {
     // Holds the place of the account control without a pulsing skeleton.
     return <span className="bw-iconbtn bw-nav-desk" aria-hidden style={{ visibility: "hidden" }} />;
   }
 
-  if (!me?.author) {
+  if (!me?.account) {
     return (
-      <a href="/api/v1/auth/github" className="bw-btn bw-btn-ghost bw-btn-sm">
-        <Github size={16} {...ICON} />
+      <a href={signInHref(pathname)} className="bw-btn bw-btn-ghost bw-btn-sm bw-nav-desk">
         Sign in
       </a>
     );
   }
 
-  const { author, admin } = me;
-  const initial = (author.displayName || author.githubLogin).charAt(0).toUpperCase();
+  const { name, initials } = me.account;
+  const firstName = name.trim().split(/\s+/)[0] ?? "";
 
   return (
     <>
       <button
         ref={buttonRef}
         type="button"
-        className="bw-iconbtn dx-nav-account"
-        onClick={() => {
-          focusOnOpen.current = "first";
-          setOpen((v) => !v);
-        }}
+        className="bw-btn bw-btn-ghost bw-btn-sm bw-nav-desk dx-acct-btn"
+        onClick={() => (open ? setOpen(false) : openMenu("first"))}
         onKeyDown={onButtonKey}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        aria-label={`Account menu for ${author.displayName}`}
+        aria-label={`Account menu for ${name}`}
       >
-        {initial}
+        <span className="dx-acct-initials" aria-hidden>
+          {initials}
+        </span>
+        <span className="dx-acct-name">{firstName}</span>
       </button>
 
       {open && pos
@@ -179,30 +191,8 @@ export function UserMenu({ me, loading, onSignedOut }: { me: Me | null; loading:
               style={{ top: pos.top, right: pos.right }}
               onKeyDown={onMenuKey}
             >
-              <div className="dx-menu-who">
-                {author.displayName}
-                <small>@{author.githubLogin}</small>
-              </div>
-              <Link href="/dashboard" className="dx-menu-item" role="menuitem" onClick={() => setOpen(false)}>
-                <LayoutDashboard size={16} {...ICON} />
-                Dashboard
-              </Link>
-              <Link href={`/author/${author.githubLogin}`} className="dx-menu-item" role="menuitem" onClick={() => setOpen(false)}>
-                <User size={16} {...ICON} />
-                Your public page
-              </Link>
-              {admin ? (
-                <Link href="/admin" className="dx-menu-item" role="menuitem" onClick={() => setOpen(false)}>
-                  <Shield size={16} {...ICON} />
-                  Admin
-                  <small>{ROLE_LABEL[admin.role]}</small>
-                </Link>
-              ) : null}
-              <div className="dx-menu-sep" role="separator" />
-              <button type="button" className="dx-menu-item" role="menuitem" onClick={signOut} disabled={signingOut}>
-                <LogOut size={16} {...ICON} />
-                {signingOut ? "Signing out…" : "Sign out"}
-              </button>
+              <div className="dx-menu-who">Signed in as {name}</div>
+              <AccountEntries me={me} className="dx-menu-item" role="menuitem" onChoose={() => close(true)} />
             </div>,
             document.body
           )
