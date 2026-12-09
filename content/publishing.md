@@ -12,7 +12,7 @@ Nothing is ever published without a reviewer.
 
 ## First time: add the extension
 
-Sign in with GitHub, open the [dashboard](/dashboard) and add the extension: its id (the `id` in `manifest.json`), whether it is a plugin or a theme, and the repository it is built from. Repositories on github.com, gitlab.com and codeberg.org work. For a repository with several extensions, give the folder that holds `manifest.json`.
+Sign in with your Bulwark account (it needs GitHub linked), open the [dashboard](/dashboard) and add the extension: its id (the `id` in `manifest.json`), whether it is a plugin or a theme, and the repository it is built from. Repositories on github.com, gitlab.com and codeberg.org work. For a repository with several extensions, give the folder that holds `manifest.json`.
 
 You can then submit a version from the extension's page in the dashboard. The rest of this page is about submitting from CI instead.
 
