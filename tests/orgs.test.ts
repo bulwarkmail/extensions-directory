@@ -66,8 +66,8 @@ describe("an organization", () => {
   });
 
   it("can't sign in, and its row isn't touched by a sign-in with its GitHub id", async () => {
-    const profile = { id: 266882946, login: "bulwarkmail", name: "Hijack", avatarUrl: "x", bio: null, blog: null, email: "x@example.com" };
-    await expect(authorForSignIn(profile)).rejects.toMatchObject({ status: 403, code: "org_sign_in" });
+    const identity = { sub: "bw-hijack", name: "Hijack", email: "x@example.com", githubId: 266882946, githubLogin: "bulwarkmail" };
+    expect(await authorForSignIn(identity)).toEqual({ author: null, reason: "org" });
     expect(db.select().from(schema.authors).where(eq(schema.authors.githubId, 266882946)).all()).toEqual([
       expect.objectContaining({ id: ORG, displayName: "Bulwark", email: null }),
     ]);
@@ -86,8 +86,8 @@ describe("an organization", () => {
   });
 
   it("signs in people as before", async () => {
-    const a = await authorForSignIn({ id: 4242, login: "newbie", name: null, avatarUrl: "x", bio: null, blog: null, email: null });
-    expect(a).toMatchObject({ githubLogin: "newbie", kind: "user" });
+    const { author } = await authorForSignIn({ sub: "bw-newbie", name: "", email: null, githubId: 4242, githubLogin: "newbie" });
+    expect(author).toMatchObject({ githubLogin: "newbie", kind: "user" });
   });
 });
 

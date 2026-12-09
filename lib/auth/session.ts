@@ -1,19 +1,29 @@
-// Browser sessions. One iron-session cookie (the existing author cookie, so
-// people stay signed in across the rework) holding the author id and the
-// session epoch. Every request loads the author row: a ban, a role change
-// or a bumped epoch takes effect on the next request, not when the cookie
-// expires.
+// Browser sessions. One iron-session cookie holding the Bulwark account
+// (Bulwark ID subject and name) and, when that account has GitHub linked,
+// the author id and the session epoch. Every request loads the author row:
+// a ban, a role change or a bumped epoch takes effect on the next request,
+// not when the cookie expires. On bulwarkmail.org the session also ends
+// when the shared bw_account hint is gone, that is after a sign-out on any
+// Bulwark site (lib/auth/account-hint.ts).
 import { getIronSession, type SessionOptions } from "iron-session";
 import { cookies } from "next/headers";
 import type { Role } from "@/lib/db/schema";
 import { isBanned, isOrg, loadAuthor } from "./guard";
 import { ownSecret } from "./secrets";
+import { HINT_COOKIE, hintEnforced, initials } from "./account-hint";
+import type { NoAuthorReason } from "./sign-in";
+
+export const SESSION_COOKIE = "ext_author_session";
 
 export interface SessionData {
   authorId?: string;
   epoch?: number;
-  oauthState?: string;
-  oauthReturnTo?: string;
+  /** Bulwark ID subject of the signed-in account. */
+  bwSub?: string;
+  /** Its display name. */
+  bwName?: string;
+  /** Set when the account signed in without an author, and why. */
+  noAuthor?: NoAuthorReason;
   [key: string]: unknown;
 }
 
@@ -29,7 +39,7 @@ export function sessionSecret(): string {
 function options(): SessionOptions {
   return {
     password: sessionSecret(),
-    cookieName: "ext_author_session",
+    cookieName: SESSION_COOKIE,
     ttl: 14 * 24 * 3600,
     cookieOptions: {
       secure: process.env.NODE_ENV === "production",
@@ -58,13 +68,47 @@ export function hasRole(role: Role, needed: Role): boolean {
 
 export type SessionUser = NonNullable<Awaited<ReturnType<typeof loadAuthor>>>;
 
+/** Where sessions follow the hint: a session without the hint cookie beside it has ended. */
+async function hintGone(): Promise<boolean> {
+  if (!hintEnforced()) return false;
+  return !(await cookies()).get(HINT_COOKIE)?.value;
+}
+
 /** The signed-in author, or null. Banned or outdated sessions, and organizations, count as signed out. */
 export async function currentUser(): Promise<SessionUser | null> {
   const session = await getSession();
-  if (!session.authorId) return null;
+  if (!session.authorId || (await hintGone())) return null;
   const author = await loadAuthor(session.authorId);
   if (!author || isBanned(author) || isOrg(author) || (session.epoch ?? 0) !== author.sessionEpoch) return null;
   return author;
+}
+
+export interface Account {
+  /** Bulwark ID subject; null for a session from before Bulwark accounts. */
+  sub: string | null;
+  name: string;
+  initials: string;
+  author: SessionUser | null;
+  /** Why a signed-in Bulwark account has no author. */
+  noAuthor: NoAuthorReason | null;
+}
+
+/**
+ * Who is signed in: the Bulwark account, with its author when it has one.
+ * Null when nobody is, and for a session whose author is banned or outdated.
+ */
+export async function currentAccount(): Promise<Account | null> {
+  const session = await getSession();
+  if (await hintGone()) return null;
+  if (session.authorId) {
+    const author = await currentUser();
+    if (!author) return null;
+    const name = session.bwName || author.displayName || author.githubLogin;
+    return { sub: session.bwSub ?? null, name, initials: initials(name), author, noAuthor: null };
+  }
+  if (!session.bwSub) return null;
+  const name = session.bwName || "Bulwark account";
+  return { sub: session.bwSub, name, initials: initials(name), author: null, noAuthor: session.noAuthor ?? "no_github" };
 }
 
 export async function requireUser(): Promise<SessionUser> {
