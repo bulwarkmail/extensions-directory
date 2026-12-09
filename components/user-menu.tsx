@@ -25,6 +25,35 @@ export interface Me {
   };
 }
 
+/** Only GitHub's own avatar host is shown; anything else falls back to the initials. */
+export function avatarSrc(url: string | null): string | null {
+  if (!url) return null;
+  try {
+    const u = new URL(url);
+    if (u.protocol !== "https:" || u.hostname !== "avatars.githubusercontent.com") return null;
+    u.searchParams.set("s", "48");
+    return u.toString();
+  } catch {
+    return null;
+  }
+}
+
+/** The GitHub picture of the author, or the initials when there is none or it fails to load. */
+function AccountAvatar({ src, initials }: { src: string | null; initials: string }) {
+  const url = avatarSrc(src);
+  const [failed, setFailed] = useState<string | null>(null);
+  return (
+    <span className="dx-acct-initials" aria-hidden>
+      {url && failed !== url ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={url} alt="" width={24} height={24} referrerPolicy="no-referrer" onError={() => setFailed(url)} />
+      ) : (
+        initials
+      )}
+    </span>
+  );
+}
+
 /** The menu entries every Bulwark site shows, with the directory's own "Admin" first for staff. */
 export function AccountEntries({ me, onChoose, className, role }: { me: Me; onChoose: () => void; className: string; role?: "menuitem" }) {
   const pathname = usePathname();
@@ -174,9 +203,7 @@ export function UserMenu({ me, loading }: { me: Me | null; loading: boolean }) {
         aria-controls={open ? menuId : undefined}
         aria-label={`Account menu for ${name}`}
       >
-        <span className="dx-acct-initials" aria-hidden>
-          {initials}
-        </span>
+        <AccountAvatar src={me.author?.avatarUrl ?? null} initials={initials} />
         <span className="dx-acct-name">{firstName}</span>
       </button>
 
