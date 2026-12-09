@@ -889,9 +889,56 @@ textarea.bw-input {
 .dx-wordmark-sub {
   font-weight: 400;
 }
-.dx-nav-account {
+/* Account control: initials square and first name. */
+.dx-acct-btn {
+  gap: 8px;
+  padding-inline: 6px 12px;
+}
+.dx-acct-initials {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 0;
+  background: var(--bw-page);
+  color: var(--bw-ink);
+  font-family: var(--font-hanken), sans-serif;
   font-weight: 500;
-  font-size: 15px;
+  font-size: 12px;
+  line-height: 1;
+}
+.dark .dx-acct-initials {
+  color: var(--bw-on-ink);
+}
+@media (max-width: 640px) {
+  .dx-acct-name {
+    display: none;
+  }
+  .dx-acct-btn {
+    padding-inline: 6px;
+  }
+}
+/* The account entries inside the open phone menu: plain rows. */
+.dx-nav-menu-who {
+  padding: 10px 0;
+  border-top: 1px solid var(--bw-rule);
+  color: var(--bw-text-muted);
+}
+.dx-nav-menu-row {
+  display: block;
+  width: 100%;
+  padding: 10px 0;
+  border: 0;
+  border-top: 1px solid var(--bw-rule);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.dx-nav-menu-row:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
 }
 
 /* Page headers on the field. */
@@ -1884,49 +1931,41 @@ a.dx-rows-name:hover {
 .dx-menu {
   position: fixed;
   z-index: 70;
-  width: 260px;
-  background: var(--bw-page);
+  min-width: 240px;
+  background: var(--bw-surface);
   color: var(--bw-text);
-  border: 1px solid var(--bw-control);
+  border: 1px solid var(--bw-rule);
+  border-radius: 0;
+  box-shadow: none;
   font-size: 14.5px;
 }
 .dx-menu-who {
-  padding: 14px 16px;
-  border-bottom: 1px solid var(--bw-rule);
-}
-.dx-menu-who small {
-  display: block;
-  font-size: 13px;
+  padding: 12px 16px;
   color: var(--bw-text-muted);
+}
+.dx-menu-form {
+  display: contents;
 }
 .dx-menu-item {
   display: flex;
   align-items: center;
-  gap: 10px;
   width: 100%;
-  padding: 10px 16px;
+  min-height: 44px;
+  padding: 0 16px;
   text-align: left;
   background: none;
   border: 0;
-  border-left: 3px solid transparent;
   cursor: pointer;
   color: inherit;
   font: inherit;
 }
 .dx-menu-item:hover,
 .dx-menu-item:focus-visible {
-  background: var(--bw-surface);
-  border-left-color: var(--bw-brand);
-  outline: none;
+  background: var(--bw-page);
 }
-.dx-menu-item small {
-  margin-left: auto;
-  font-size: 13px;
-  color: var(--bw-text-muted);
-}
-.dx-menu-sep {
-  border-top: 1px solid var(--bw-rule);
-  margin-block: 4px;
+.dx-menu-item:focus-visible {
+  outline: 2px solid var(--bw-focus);
+  outline-offset: -2px;
 }
 
 /* Centered message pages (signed out, access denied). */

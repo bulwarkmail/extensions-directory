@@ -13,7 +13,7 @@ const ROLE_LABEL = { author: "author", reviewer: "reviewer", admin: "admin", sup
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const user = await staffUser("reviewer");
   if (!user) {
-    return <SignInPrompt title="Staff access required." text="Sign in with the GitHub account of a directory reviewer or admin to open this page." returnTo="/admin" />;
+    return <SignInPrompt title="Staff access required." text="Sign in with the Bulwark account of a directory reviewer or admin to open this page." returnTo="/admin" />;
   }
   return (
     <div className="bw-w dx-work">

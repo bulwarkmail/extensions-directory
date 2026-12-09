@@ -54,6 +54,8 @@ export const authors = sqliteTable("authors", {
   sessionEpoch: integer("session_epoch").notNull().default(0),
   notifyEmail: integer("notify_email", { mode: "boolean" }).notNull().default(true),
   kind: text("kind", { enum: AUTHOR_KINDS }).notNull().default("user"),
+  // The Bulwark account (Bulwark ID subject) that last signed in as this author.
+  bulwarkSub: text("bulwark_sub").unique(),
 });
 
 export const ORG_ROLES = ["owner", "member"] as const;

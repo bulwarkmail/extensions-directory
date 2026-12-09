@@ -3,10 +3,11 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowRight, ArrowUpRight, Github, Menu, Moon, Sun, X } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Menu, Moon, Sun, X } from "lucide-react";
 import { useTheme } from "@/components/theme-provider";
 import { BulwarkMark } from "@/components/bulwark-mark";
-import { UserMenu, type Me } from "@/components/user-menu";
+import { AccountEntries, UserMenu, type Me } from "@/components/user-menu";
+import { signInHref } from "@/lib/account-links";
 import { ICON } from "@/components/icon";
 
 const navLinks: { label: string; href: string; external?: boolean }[] = [
@@ -95,7 +96,7 @@ export function NavHeader() {
             >
               {dark ? <Sun size={16} {...ICON} /> : <Moon size={16} {...ICON} />}
             </button>
-            <UserMenu me={me} loading={loading} onSignedOut={() => setMe(null)} />
+            <UserMenu me={me} loading={loading} />
             <Link href="/submit" className="bw-btn bw-btn-sm">
               Submit an extension
               <ArrowRight size={16} {...ICON} />
@@ -118,12 +119,14 @@ export function NavHeader() {
             <Link href="/search" onClick={() => setMobileOpen(false)}>
               Search
             </Link>
-            {!loading && !me?.author ? (
-              <a href="/api/v1/auth/github">
-                <Github size={16} {...ICON} style={{ display: "inline", verticalAlign: "-2px", marginRight: 8 }} />
-                Sign in with GitHub
-              </a>
-            ) : null}
+            {loading ? null : me?.account ? (
+              <>
+                <p className="dx-nav-menu-who">Signed in as {me.account.name}</p>
+                <AccountEntries me={me} className="dx-nav-menu-row" onChoose={() => setMobileOpen(false)} />
+              </>
+            ) : (
+              <a href={signInHref(pathname)}>Sign in</a>
+            )}
             <Link href="/submit" className="bw-btn" onClick={() => setMobileOpen(false)}>
               Submit an extension
               <ArrowRight size={16} {...ICON} />

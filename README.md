@@ -30,7 +30,7 @@ must stay in step with it.
 
 ```bash
 npm ci
-cp .env.example .env        # set the session secrets; GitHub OAuth is only needed for sign-in
+cp .env.example .env        # set the session secrets; the BULWARK_ID_* values are only needed for sign-in
 npx drizzle-kit migrate     # creates data/extensions.db
 npm run dev                 # http://localhost:3001
 npm run build:scripts && node deploy/dist/worker.cjs   # the worker, with Docker for builds
@@ -93,6 +93,31 @@ built into the page.
 
 After changing `deploy/extdir-deploy.sh`, copy it to `/usr/local/bin/extdir-deploy` on the server by
 hand; the workflow does not update the script that receives it.
+
+## Sign-in
+
+People sign in with their Bulwark account: OpenID Connect (authorization code with PKCE) against
+Bulwark ID, the authentik instance at id.bulwarkmail.org, which also offers GitHub sign-in. The web app
+needs `BULWARK_ID_ISSUER` (`https://id.bulwarkmail.org/application/o/bulwark-extensions/`),
+`BULWARK_ID_CLIENT_ID` (`bulwark-extensions`) and `BULWARK_ID_CLIENT_SECRET` in `.env`. The client's
+redirect URI is `https://extensions.bulwarkmail.org/api/v1/auth/callback` (`http://localhost:3001/...`
+in development) and it asks for the scopes `openid profile email github`.
+
+Authors are keyed by their GitHub account id, which the `github` scope adds to the ID token when the
+Bulwark account has GitHub linked. The first sign-in of an account whose GitHub id matches an existing
+author signs in as that author and stores the Bulwark subject on it (`authors.bulwark_sub`). An account
+without GitHub linked can sign in, but the dashboard and publishing ask it to link GitHub under
+Sign-in and security at Bulwark ID.
+
+After a sign-in the app sets the `bw_account` cookie for all of bulwarkmail.org, which the other
+Bulwark sites read to show who is signed in. On bulwarkmail.org the directory's session ends when that
+cookie is gone, so signing out on any Bulwark site signs out here too, and a page visit with the cookie
+but no session signs in silently (`prompt=none`, see `proxy.ts`). Sign-out ends the session, clears the
+cookie and continues to the licence portal's sign-out, which ends the Bulwark ID session
+(`BULWARK_SIGNOUT_URL` overrides that address).
+
+`GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` are no longer used for sign-in. When set, they only
+raise the GitHub API rate limit for repository lookups, as `GITHUB_TOKEN` does.
 
 ## Signing keys
 

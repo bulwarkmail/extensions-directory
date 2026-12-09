@@ -1,15 +1,10 @@
 import { NextRequest } from "next/server";
-import crypto from "crypto";
-import { authorizeUrl, safeReturnTo } from "@/lib/auth/github-oauth";
-import { getSession } from "@/lib/auth/session";
+import { siteUrl } from "@/lib/auth/bulwark-id";
+import { safeReturnTo } from "@/lib/auth/return-to";
 
-// Starts the GitHub sign-in. The path stays /api/v1/auth/github because the
-// OAuth app's callback URL is registered under it.
+// The old "Sign in with GitHub" start. Sign-in goes through the Bulwark
+// account now (which offers GitHub); old links land there.
 export async function GET(request: NextRequest) {
-  const state = crypto.randomBytes(16).toString("hex");
-  const session = await getSession();
-  session.oauthState = state;
-  session.oauthReturnTo = safeReturnTo(request.nextUrl.searchParams.get("returnTo"));
-  await session.save();
-  return Response.redirect(authorizeUrl(state));
+  const returnTo = safeReturnTo(request.nextUrl.searchParams.get("returnTo"));
+  return Response.redirect(`${siteUrl()}/api/v1/auth/login?returnTo=${encodeURIComponent(returnTo)}`);
 }

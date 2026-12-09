@@ -61,7 +61,7 @@ export default function RootLayout({
       <head>
         <script
           dangerouslySetInnerHTML={{
-            __html: `(function(){try{var t=localStorage.getItem('theme');var d=t==='dark'||(t!=='light'&&matchMedia('(prefers-color-scheme:dark)').matches);if(d)document.documentElement.classList.add('dark')}catch(e){}})()`,
+            __html: `(function(){try{var c=/(?:^|; *)bw_theme=(light|dark)(?:;|$)/.exec(document.cookie);var t=c?c[1]:null;if(!t){try{t=localStorage.getItem('theme')}catch(e){}}var d=t==='dark'||(t!=='light'&&matchMedia('(prefers-color-scheme:dark)').matches);if(d)document.documentElement.classList.add('dark')}catch(e){}})()`,
           }}
         />
         {process.env.NEXT_PUBLIC_UMAMI_WEBSITE_ID ? (
