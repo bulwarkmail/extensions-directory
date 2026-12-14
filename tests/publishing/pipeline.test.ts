@@ -41,7 +41,7 @@ beforeAll(async () => {
   signerPublic = spki.subarray(spki.length - 32).toString("base64");
   const hybridSecret = await generateHybridSecret();
   const hybridFile = path.join(path.dirname(keyFile), "signing-hybrid.json");
-  fs.writeFileSync(hybridFile, hybridSecret);
+  fs.writeFileSync(hybridFile, hybridSecret, { mode: 0o600 });
   process.env.HYBRID_SIGNING_KEY_FILE = hybridFile;
   resetHybridSignerCache();
   hybridPublic = (await hybridSignerFromSecret(hybridSecret)).publicKey;

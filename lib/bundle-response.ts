@@ -2,15 +2,29 @@
 // approved versions of listed and archived extensions, yanked ones too (for
 // installs pinned to them), never anything of a suspended extension. Adds
 // the directory signature so a webmail can check where the bytes came from.
+import { eq } from "drizzle-orm";
+import { db } from "./db/client";
 import { getStoredFile } from "./storage";
 import { recordDownload } from "./downloads";
-import type { extensions, extensionVersions } from "./db/schema";
+import { extensions, extensionVersions } from "./db/schema";
 
 type Ext = typeof extensions.$inferSelect;
 type Version = typeof extensionVersions.$inferSelect;
 
 export function servable(ext: Ext | null | undefined, v: Version | null | undefined): v is Version {
   return !!ext && !!v && (ext.status === "approved" || ext.status === "archived") && v.reviewStatus === "approved";
+}
+
+/**
+ * Every version the bundle download serves, with its extension. The signing
+ * jobs sign these and nothing else: a signature over a rejected or pending
+ * version, or one of a suspended extension, would let whoever can answer in
+ * the directory's place serve that bundle as approved.
+ */
+export function servableVersions(): { v: Version; e: Ext }[] {
+  return db.select({ v: extensionVersions, e: extensions }).from(extensionVersions)
+    .innerJoin(extensions, eq(extensions.id, extensionVersions.extensionId)).all()
+    .filter(({ e, v }) => servable(e, v));
 }
 
 export async function bundleResponse(request: Request, ext: Ext, v: Version): Promise<Response> {

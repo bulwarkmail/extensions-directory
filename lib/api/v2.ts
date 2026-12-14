@@ -323,7 +323,8 @@ const authorRoutes: Route[] = [
     method: "GET", path: "/extensions/:slug/manage", auth: "user",
     handler: async (ctx) => {
       const { ext } = await managed(ctx);
-      const versions = (releasesOf([ext.id]).get(ext.id) ?? []).map((v) => ({ ...versionFull(v, ext.slug) }));
+      // No directory signature for what isn't served (a suspended extension): its maintainer could hand it to whoever answers in the directory's place.
+      const versions = (releasesOf([ext.id]).get(ext.id) ?? []).map((v) => ({ ...versionFull(v, ext.slug), ...(servable(ext, v) ? {} : { signature: null }) }));
       return ok({
         extension: { ...extensionSummary(ext, null, null), longDescription: ext.longDescription, reservedAt: ext.reservedAt, suspendedReason: ext.suspendedReason, sourceRepoId: ext.sourceRepoId },
         versions,

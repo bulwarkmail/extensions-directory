@@ -14,6 +14,7 @@ import { getStoredFile, storeBundleFile, storeMedia } from "@/lib/storage";
 import { onlineSigner, releaseStatement } from "@/lib/signing";
 import { onlineHybridSigner, releaseStatementV2, RELEASE_CONTEXT } from "@/lib/signing/hybrid";
 import { refreshLatest } from "@/lib/release-caches";
+import { servableVersions } from "@/lib/bundle-response";
 import { isPrerelease } from "@/lib/semver";
 import { audit, SYSTEM } from "@/lib/audit";
 import { queueNotification } from "@/lib/notify";
@@ -84,6 +85,7 @@ export async function publishSubmission(sub: Submission): Promise<void> {
   const hybridSigner = await onlineHybridSigner();
   const hybridStatement = hybridSigner ? releaseStatementV2(released) : null;
   const hybridSignature = hybridSigner && hybridStatement ? await hybridSigner.sign(hybridStatement, RELEASE_CONTEXT) : null;
+  if (!hybridSigner) console.warn(`publish: ${ext.slug} ${sub.version} gets no post-quantum signature (HYBRID_SIGNING_KEY_FILE is not set); webmails that require one can't install it until resign-hybrid.cjs --write has run`);
   const claims = (sub.ciClaims ?? {}) as Record<string, string>;
   const versionId = crypto.randomUUID();
   const tags = Array.isArray(manifest.raw.tags) ? (manifest.raw.tags as unknown[]).filter((t): t is string => typeof t === "string").slice(0, 8) : null;
@@ -169,16 +171,12 @@ export async function publishSubmission(sub: Submission): Promise<void> {
   await clearStaging(sub.id).catch(() => {});
 }
 
-/** Sign every published version that has no signature from the current key. */
+/** Sign every servable version that has no signature from the current key. */
 export async function signPublishedVersions(): Promise<number> {
   const signer = onlineSigner();
   if (!signer) return 0;
-  const rows = await db
-    .select({ v: extensionVersions, slug: extensions.slug, type: extensions.type })
-    .from(extensionVersions)
-    .innerJoin(extensions, eq(extensions.id, extensionVersions.extensionId));
   let n = 0;
-  for (const { v, slug, type } of rows) {
+  for (const { v, e: { slug, type } } of servableVersions()) {
     if (v.signingKeyId === signer.keyId && v.signature && v.signedStatement) continue;
     const statement = releaseStatement({
       slug,

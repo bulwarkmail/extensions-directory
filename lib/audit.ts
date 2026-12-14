@@ -25,14 +25,15 @@ export function clientIp(request: Request): string | null {
   return request.headers.get("x-real-ip") || request.headers.get("x-forwarded-for")?.split(",")[0].trim() || null;
 }
 
-export async function audit(
+/** The audit_log row for an entry, for writers that insert it inside their own transaction. */
+export function auditRow(
   actor: Actor,
   action: string,
   target: { kind: string; id: string } | null,
   details: Record<string, unknown> = {},
   request?: Request
-): Promise<void> {
-  await db.insert(auditLog).values({
+): typeof auditLog.$inferInsert {
+  return {
     actorKind: actor.kind,
     actorId: actor.id ?? null,
     action,
@@ -40,5 +41,15 @@ export async function audit(
     targetId: target?.id ?? null,
     details,
     ipHash: request ? hashIp(clientIp(request)) : null,
-  });
+  };
+}
+
+export async function audit(
+  actor: Actor,
+  action: string,
+  target: { kind: string; id: string } | null,
+  details: Record<string, unknown> = {},
+  request?: Request
+): Promise<void> {
+  await db.insert(auditLog).values(auditRow(actor, action, target, details, request));
 }
