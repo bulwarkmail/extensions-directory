@@ -2,6 +2,9 @@
 // webmail's own vectors, and the directory's documents against the vectors
 // the webmail's tests read too (tests/fixtures/directory-signing.vectors.json).
 import crypto from "crypto";
+import fs from "fs";
+import os from "os";
+import path from "path";
 import Database from "better-sqlite3";
 import { describe, expect, it } from "vitest";
 import webmailVectors from "@/lib/webmail-compat/pqc/mldsa65-ed25519.bulwark.json";
@@ -15,6 +18,8 @@ import {
   formatHybridPublicKey,
   generateHybridSecret,
   hybridSignerFromSecret,
+  onlineHybridSigner,
+  resetHybridSignerCache,
   parseHybridSecret,
   releaseStatementV2,
   signKeyringV2,
@@ -23,6 +28,7 @@ import {
   type KeyringV2,
 } from "./hybrid";
 import { importKeyring, parseRootKeys, signKeyring } from "./keyring";
+import { keyFileProblem } from "./key-file";
 
 const signKeyringPem = (body: Parameters<typeof signKeyring>[0], key: crypto.KeyObject) => signKeyring(body, key.export({ type: "pkcs8", format: "pem" }) as string);
 
@@ -127,6 +133,17 @@ describe("keyring v2", () => {
     expect(await verifyKeyringV2(doc, { [root.keyId]: { alg: "ed25519", publicKey: root.publicKey } })).toBe(false);
   });
 
+  it("is refused when a key is listed under another key's id", async () => {
+    const { rootSecret, key, roots, root } = await setup();
+    const other = await hybridSignerFromSecret(await generateHybridSecret());
+    const misfiled = { ...key, keyId: other.keyId };
+    await expect(signKeyringV2({ issuedAt: "2026-12-14T10:00:00.000Z", keys: [misfiled] }, rootSecret)).rejects.toThrow(/does not match its public key/);
+    // Signed by hand past signKeyringV2's check: the verifier refuses it on its own.
+    const body = { _type: "https://extensions.bulwarkmail.org/keyring/v2" as const, rootKeyId: root.keyId, issuedAt: "2026-12-14T10:00:00.000Z", keys: [misfiled] };
+    const forged: KeyringV2 = { ...body, signature: { alg: HYBRID_ALG, value: await root.sign(canonicalJson(body), KEYRING_CONTEXT) } };
+    expect(await verifyKeyringV2(forged, roots)).toBe(false);
+  });
+
   it("is refused when its signature doesn't say it is hybrid", async () => {
     const { doc, roots } = await setup();
     expect(await verifyKeyringV2({ ...doc, signature: { ...doc.signature, alg: "ed25519" as never } }, roots)).toBe(false);
@@ -213,5 +230,32 @@ describe("the vectors the webmail checks too", () => {
     const key = v.keyring.keys.find((k) => k.keyId === entry.document.keyId);
     const ok = key ? await verifyHybrid(key.publicKey, statementOf(entry.document), entry.document.signature, RELEASE_CONTEXT) : false;
     expect(ok).toBe(false);
+  });
+});
+
+describe("signing key files", () => {
+  const keyFile = (mode: number) => {
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "extdir-keyfile-")), "signing-hybrid.json");
+    fs.writeFileSync(file, "{}");
+    fs.chmodSync(file, mode);
+    return file;
+  };
+
+  it.skipIf(process.platform === "win32")("are refused for the hybrid key when others can read them, with the fix in the message", async () => {
+    const loose = keyFile(0o644);
+    expect(keyFileProblem(loose)).toBe(`${loose} can be read by other users (mode 0644). Make it readable by the worker user only: chmod 600 ${loose}`);
+    expect(keyFileProblem(keyFile(0o600))).toBeNull();
+    process.env.HYBRID_SIGNING_KEY_FILE = loose;
+    resetHybridSignerCache();
+    try {
+      await expect(onlineHybridSigner()).rejects.toThrow(/HYBRID_SIGNING_KEY_FILE: .*chmod 600/);
+    } finally {
+      delete process.env.HYBRID_SIGNING_KEY_FILE;
+      resetHybridSignerCache();
+    }
+  });
+
+  it("are not checked where the platform has no file modes", () => {
+    expect(keyFileProblem(keyFile(0o644), "win32")).toBeNull();
   });
 });

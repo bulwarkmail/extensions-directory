@@ -30,6 +30,7 @@ import {
   verifyComposite,
 } from "@/lib/webmail-compat/pqc/signature";
 import { canonicalJson, keyIdOf, type ReleaseStatement } from "./index";
+import { keyFileProblem } from "./key-file";
 
 // Annotated, so the literal type survives in object literals.
 export const HYBRID_ALG: typeof ALG_MLDSA65_ED25519 = ALG_MLDSA65_ED25519;
@@ -125,6 +126,8 @@ let cached: Promise<HybridSigner | null> | undefined;
 export function onlineHybridSigner(): Promise<HybridSigner | null> {
   if (cached !== undefined) return cached;
   const file = process.env.HYBRID_SIGNING_KEY_FILE?.trim();
+  const problem = file ? keyFileProblem(file) : null;
+  if (problem) return Promise.reject(new Error(`HYBRID_SIGNING_KEY_FILE: ${problem}`));
   cached = file ? hybridSignerFromSecret(fs.readFileSync(file, "utf8")) : Promise.resolve(null);
   cached.catch(() => { cached = undefined; });
   return cached;

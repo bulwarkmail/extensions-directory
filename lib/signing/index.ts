@@ -6,6 +6,7 @@
 // keyring that lists the online keys (scripts/keyring.ts).
 import crypto from "crypto";
 import fs from "fs";
+import { keyFileProblem } from "./key-file";
 
 export const STATEMENT_TYPE = "https://extensions.bulwarkmail.org/release/v1";
 
@@ -73,6 +74,9 @@ let cached: Signer | null | undefined;
 export function onlineSigner(): Signer | null {
   if (cached !== undefined) return cached;
   const file = process.env.SIGNING_KEY_FILE?.trim();
+  // A warning only for the Ed25519 key, which servers already run with; the hybrid key is refused (./hybrid.ts).
+  const problem = file ? keyFileProblem(file) : null;
+  if (problem) console.warn(`SIGNING_KEY_FILE: ${problem}`);
   cached = file ? signerFromPem(fs.readFileSync(file, "utf8")) : null;
   return cached;
 }

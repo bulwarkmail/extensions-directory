@@ -114,6 +114,9 @@ export async function housekeeping(now = new Date()): Promise<void> {
 
 export async function startWorker(opts: { idleMs?: number; signal?: AbortSignal } = {}): Promise<void> {
   const idle = opts.idleMs ?? 2000;
+  if (!process.env.HYBRID_SIGNING_KEY_FILE?.trim()) {
+    console.warn("worker: HYBRID_SIGNING_KEY_FILE is not set: new versions get no post-quantum signature (README, \"Post-quantum signatures\")");
+  }
   const signed = await signPublishedVersions().catch((err) => {
     console.error("worker: signing published versions failed", err);
     return 0;
