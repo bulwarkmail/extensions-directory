@@ -1,4 +1,4 @@
-// Copied from the webmail (bulwarkmail/webmail ff7b958e37, lib/pqc/ids.ts)
+// Copied from the webmail (bulwarkmail/webmail ce39aa74df, lib/pqc/ids.ts)
 // by scripts/sync-webmail-compat.mjs. Do not edit; sync again instead.
 /* eslint-disable */
 /**
