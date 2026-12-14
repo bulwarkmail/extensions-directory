@@ -123,7 +123,8 @@ raise the GitHub API rate limit for repository lookups, as `GITHUB_TOKEN` does.
 
 Approved bundles are signed with an online Ed25519 key (`keys/signing.pem`, readable by the worker
 only). The keys allowed to sign are listed in a keyring signed by an offline root key; the webmail
-pins the root key. Both keys are in the vault (collection Agent). To rotate the online key, generate a
+pins the root key. Both keys are in the vault (collection Agent), each in the item's hidden field
+`private_key`, never in its notes. To rotate the online key, generate a
 new one, sign a new keyring with both keys (the old one `retired`) and import it on the server; the
 worker re-signs every version with the new key when it starts. Commands: [`scripts/keys.ts`](scripts/keys.ts).
 
@@ -143,15 +144,15 @@ Both repos' tests check `tests/fixtures/directory-signing.vectors.json`.
 
 To switch it on, in this order:
 
-1. On a workstation with the vault, make the root and the online key. Each is one JSON line, stored as
-   the item's password:
+1. On a workstation with the vault, make the root and the online key. Each is one JSON line, stored in
+   the item's hidden field `private_key`:
 
    ```sh
-   vw store "Bulwark extensions – post-quantum root key" password --create --collection Agent -- node deploy/dist/keys.cjs generate --hybrid
-   vw store "Bulwark extensions – post-quantum online key" password --create --collection Agent -- node deploy/dist/keys.cjs generate --hybrid
-   vw exec --file k="vault://Bulwark extensions – post-quantum root key/password" -- node deploy/dist/keys.cjs public "{{file:k}}"
-   vw exec --file k="vault://Bulwark extensions – post-quantum online key/password" -- node deploy/dist/keys.cjs public "{{file:k}}"
-   vw exec --file root="vault://Bulwark extensions – post-quantum root key/password" -- \
+   vw store "Bulwark extensions – post-quantum root key" field:private_key --create --collection Agent -- node deploy/dist/keys.cjs generate --hybrid
+   vw store "Bulwark extensions – post-quantum online key" field:private_key --create --collection Agent -- node deploy/dist/keys.cjs generate --hybrid
+   vw exec --file k="vault://Bulwark extensions – post-quantum root key/field:private_key" -- node deploy/dist/keys.cjs public "{{file:k}}"
+   vw exec --file k="vault://Bulwark extensions – post-quantum online key/field:private_key" -- node deploy/dist/keys.cjs public "{{file:k}}"
+   vw exec --file root="vault://Bulwark extensions – post-quantum root key/field:private_key" -- \
      node deploy/dist/keys.cjs keyring --root "{{file:root}}" --key mldsa65-ed25519:<online public key>:active --out keyring-v2.json
    ```
 
@@ -160,18 +161,27 @@ To switch it on, in this order:
    vault only to sign the next keyring.
 2. Deploy this version. Migration 0009 runs with it.
 3. On the server, add the root to `EXTENSIONS_ROOT_KEYS` (comma-separated, next to the Ed25519 root),
-   put the online key in `keys/signing-hybrid.json` (readable by the worker only), set
+   put the online key in `keys/signing-hybrid.json` (owner the worker user, `chmod 600`: the worker
+   refuses a file other users can read), set
    `HYBRID_SIGNING_KEY_FILE` to that file in `.env`, run `node deploy/dist/keys.cjs import keyring-v2.json`
    and restart the worker. New versions are signed with both keys from then on.
 4. Sign the versions published before: `node deploy/dist/resign-hybrid.cjs` lists them and writes
-   nothing; `node deploy/dist/resign-hybrid.cjs --write` signs them. It skips versions already signed
-   by the current key, so it can run again at any time.
+   nothing; `node deploy/dist/resign-hybrid.cjs --write` signs them. It signs only what the bundle
+   download serves (no rejected or pending versions, nothing of a suspended extension), takes each
+   statement from the version's signed Ed25519 statement, and writes each version together with its
+   audit entry. It skips versions already signed by the current key, so it can run again at any time,
+   also after it stopped half-way.
 5. Check `/api/v3/keys` and the signature of one version. Only then a webmail release pins the root.
    From that release on, the webmail refuses the official directory's bundles without a valid hybrid
    signature.
 
-Rotating the hybrid online key works as for Ed25519: a new keyring v2 with both keys (the old one
-`retired`), import it, replace the key file, restart the worker, then `resign-hybrid.cjs --write`.
+Rotating the hybrid online key: webmails take a post-quantum signature only from a key the keyring
+lists as `active`, so the old key stays active until every version carries the new key's signature:
+
+1. Sign and import a keyring v2 that lists both keys as `active`.
+2. Replace the key file with the new key and restart the worker.
+3. Run `resign-hybrid.cjs --write`.
+4. Sign and import a keyring v2 with the old key `retired`, or `revoked` if it leaked.
 
 A self-hosted directory does the same with its own keys. A webmail that has the directory's hybrid root
 in `EXTENSION_DIRECTORY_ROOT_KEYS` accepts only hybrid signatures from it.

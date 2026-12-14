@@ -1,12 +1,13 @@
 // Signing key tooling, bundled to deploy/dist/keys.cjs (npm run build:scripts).
 // README.md, "Signing keys", has the whole procedure.
 //
-// On a workstation, with the keys in the vault (never in files or output):
+// On a workstation, with the keys in the vault (never in files or output).
+// A key goes into the item's hidden field private_key, never into the notes:
 //
-//   vw store "Bulwark extensions – root signing key" notes --create --collection Agent -- node deploy/dist/keys.cjs generate
-//   vw store "Bulwark extensions – online signing key" notes --create --collection Agent -- node deploy/dist/keys.cjs generate
-//   vw exec --file k="vault://Bulwark extensions – online signing key/notes" -- node deploy/dist/keys.cjs public "{{file:k}}"
-//   vw exec --file root="vault://Bulwark extensions – root signing key/notes" -- \
+//   vw store "Bulwark extensions – root signing key" field:private_key --create --collection Agent -- node deploy/dist/keys.cjs generate
+//   vw store "Bulwark extensions – online signing key" field:private_key --create --collection Agent -- node deploy/dist/keys.cjs generate
+//   vw exec --file k="vault://Bulwark extensions – online signing key/field:private_key" -- node deploy/dist/keys.cjs public "{{file:k}}"
+//   vw exec --file root="vault://Bulwark extensions – root signing key/field:private_key" -- \
 //     node deploy/dist/keys.cjs keyring --root "{{file:root}}" --key <online public key>:active --out keyring.json
 //
 // `generate --hybrid` makes an mldsa65-ed25519 key instead; `public` prints it
