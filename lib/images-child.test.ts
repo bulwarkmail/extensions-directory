@@ -13,6 +13,7 @@ import { decodeInChildProcess, encodeImage, ImageError } from "./images";
 
 const SECRETS = [
   "SIGNING_KEY_FILE",
+  "HYBRID_SIGNING_KEY_FILE",
   "SMTP_PASSWORD",
   "SANDBOX_SSH_KEY",
   "AUTHOR_SESSION_SECRET",

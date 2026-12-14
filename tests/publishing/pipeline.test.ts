@@ -22,10 +22,12 @@ const { approveSubmission, rejectSubmission } = await import("@/lib/review");
 const { runOnce } = await import("@/lib/worker");
 const { setRunner } = await import("@/lib/pipeline/sandbox");
 const { resetSignerCache, verify } = await import("@/lib/signing");
+const { generateHybridSecret, hybridSignerFromSecret, resetHybridSignerCache, verifyHybrid, RELEASE_CONTEXT } = await import("@/lib/signing/hybrid");
 const { readStaged } = await import("@/lib/pipeline/staging");
 
 const ICON = '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32"/></svg>';
 let signerPublic = "";
+let hybridPublic = "";
 
 beforeAll(async () => {
   await seed();
@@ -37,6 +39,12 @@ beforeAll(async () => {
   resetSignerCache();
   const spki = publicKey.export({ type: "spki", format: "der" }) as Buffer;
   signerPublic = spki.subarray(spki.length - 32).toString("base64");
+  const hybridSecret = await generateHybridSecret();
+  const hybridFile = path.join(path.dirname(keyFile), "signing-hybrid.json");
+  fs.writeFileSync(hybridFile, hybridSecret);
+  process.env.HYBRID_SIGNING_KEY_FILE = hybridFile;
+  resetHybridSignerCache();
+  hybridPublic = (await hybridSignerFromSecret(hybridSecret)).publicKey;
 });
 
 beforeEach(() => {
@@ -86,6 +94,10 @@ describe("a version from submission to publication", () => {
     expect(v).toMatchObject({ version: "2.0.0", sourceCommit: sha(1), sourceRef: "v2.0.0", submittedVia: "web", reviewedBy: "staff", changelog: "Big release", channel: "stable" });
     expect(v.bundleSha256).toBe(built.artifactSha256);
     expect(verify(signerPublic, v.signedStatement!, v.signature!)).toBe(true);
+    // The post-quantum signature over the same release, as v2.
+    expect(await verifyHybrid(hybridPublic, v.hybridSignedStatement!, v.hybridSignature!, RELEASE_CONTEXT)).toBe(true);
+    const v1 = JSON.parse(v.signedStatement!);
+    expect(JSON.parse(v.hybridSignedStatement!)).toEqual({ ...v1, _type: "https://extensions.bulwarkmail.org/release/v2", alg: "mldsa65-ed25519" });
     expect(JSON.parse(v.signedStatement!)).toMatchObject({ slug: "jitsi-meet", version: "2.0.0", bundle: { sha256: built.artifactSha256 }, source: { commit: sha(1) } });
     const stored = fs.readFileSync(path.join(process.env.UPLOADS_DIR!, v.bundlePath));
     expect(crypto.createHash("sha256").update(stored).digest("hex")).toBe(v.bundleSha256);

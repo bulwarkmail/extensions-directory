@@ -213,6 +213,10 @@ export const extensionVersions = sqliteTable(
     signature: text("signature"),
     signingKeyId: text("signing_key_id"),
     signedStatement: text("signed_statement"),
+    // The post-quantum signature (mldsa65-ed25519) over the release v2 statement, next to the Ed25519 one above.
+    hybridSignature: text("hybrid_signature"),
+    hybridSigningKeyId: text("hybrid_signing_key_id"),
+    hybridSignedStatement: text("hybrid_signed_statement"),
     changelogSource: text("changelog_source", { enum: ["file", "release", "manifest", "manual", "legacy"] }),
     downloadCount: integer("download_count").notNull().default(0),
   },
@@ -414,6 +418,7 @@ export const apiTokenExtensions = sqliteTable(
 
 export const signingKeys = sqliteTable("signing_keys", {
   keyId: text("key_id").primaryKey(),
+  alg: text("alg", { enum: ["ed25519", "mldsa65-ed25519"] }).notNull().default("ed25519"),
   publicKey: text("public_key").notNull(),
   status: text("status", { enum: ["active", "retired", "revoked"] }).notNull(),
   notBefore: time("not_before").notNull(),
@@ -421,10 +426,12 @@ export const signingKeys = sqliteTable("signing_keys", {
   createdAt: timestamp("created_at"),
 });
 
-// The keyring document signed by the offline root key (scripts/sign-keyring).
+// The keyring documents signed by the offline root keys (scripts/keys.ts).
 export const keyrings = sqliteTable("keyrings", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   document: text("document").notNull(),
+  // 1: Ed25519 (/api/v2/keys), 2: mldsa65-ed25519 (/api/v3/keys).
+  version: integer("version").notNull().default(1),
   createdAt: timestamp("created_at"),
 });
 

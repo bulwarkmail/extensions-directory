@@ -12,6 +12,7 @@ import { validateManifest } from "@/lib/manifest";
 import { grantOf } from "@/lib/webmail-compat/grants";
 import { getStoredFile, storeBundleFile, storeMedia } from "@/lib/storage";
 import { onlineSigner, releaseStatement } from "@/lib/signing";
+import { onlineHybridSigner, releaseStatementV2, RELEASE_CONTEXT } from "@/lib/signing/hybrid";
 import { refreshLatest } from "@/lib/release-caches";
 import { isPrerelease } from "@/lib/semver";
 import { audit, SYSTEM } from "@/lib/audit";
@@ -69,15 +70,20 @@ export async function publishSubmission(sub: Submission): Promise<void> {
   }
 
   const approvedAt = new Date();
-  const statement = releaseStatement({
+  const released = {
     slug: ext.slug,
     version: sub.version,
     kind: manifest.type,
     bundle: { sha256, size: bundle.length },
     source: { host: sub.sourceHost, repo: sub.githubRepo, commit: sub.sourceCommit, subpath: sub.subpath },
     approvedAt: approvedAt.toISOString(),
-  });
+  };
+  const statement = releaseStatement(released);
   const signer = onlineSigner();
+  // The post-quantum signature is made before the transaction: it is async.
+  const hybridSigner = await onlineHybridSigner();
+  const hybridStatement = hybridSigner ? releaseStatementV2(released) : null;
+  const hybridSignature = hybridSigner && hybridStatement ? await hybridSigner.sign(hybridStatement, RELEASE_CONTEXT) : null;
   const claims = (sub.ciClaims ?? {}) as Record<string, string>;
   const versionId = crypto.randomUUID();
   const tags = Array.isArray(manifest.raw.tags) ? (manifest.raw.tags as unknown[]).filter((t): t is string => typeof t === "string").slice(0, 8) : null;
@@ -129,6 +135,9 @@ export async function publishSubmission(sub: Submission): Promise<void> {
       signature: signer ? signer.sign(statement) : null,
       signingKeyId: signer?.keyId ?? null,
       signedStatement: statement,
+      hybridSignature,
+      hybridSigningKeyId: hybridSigner?.keyId ?? null,
+      hybridSignedStatement: hybridSignature ? hybridStatement : null,
     }).run();
     db.update(submissions).set({ versionId }).where(eq(submissions.id, sub.id)).run();
     // Text that arrived with the version was reviewed with it.
@@ -155,7 +164,7 @@ export async function publishSubmission(sub: Submission): Promise<void> {
     refreshLatest(sqlite, ext.id);
   })();
 
-  await audit(SYSTEM, "version.publish", { kind: "version", id: versionId }, { slug: ext.slug, version: sub.version, sha256, signed: !!signer });
+  await audit(SYSTEM, "version.publish", { kind: "version", id: versionId }, { slug: ext.slug, version: sub.version, sha256, signed: !!signer, signedPostQuantum: !!hybridSigner });
   await queueNotification(sub.authorId, "submission.approved", { submissionId: sub.id, slug: ext.slug, version: sub.version, notes: sub.reviewNotes });
   await clearStaging(sub.id).catch(() => {});
 }

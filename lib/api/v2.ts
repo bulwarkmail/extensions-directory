@@ -235,7 +235,8 @@ const publicRoutes: Route[] = [
   {
     method: "GET", path: "/keys", auth: null,
     handler: async () => {
-      const doc = db.select().from(keyrings).orderBy(desc(keyrings.id)).limit(1).get();
+      // Only the Ed25519 keyring: webmails that ask here don't know v2 (/api/v3/keys).
+      const doc = db.select().from(keyrings).where(eq(keyrings.version, 1)).orderBy(desc(keyrings.id)).limit(1).get();
       if (!doc) throw new HttpError(404, "No keyring published yet", "not_found");
       return new Response(doc.document, { headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=300" } });
     },

@@ -2,7 +2,7 @@ import crypto from "crypto";
 import Database from "better-sqlite3";
 import { describe, expect, it } from "vitest";
 import { canonicalJson, keyIdOf, rawPublicKey, releaseStatement, signerFromPem, verify, verifyKeyring } from "./index";
-import { importKeyring, parseRootKeys, signKeyring } from "./keyring";
+import { ed25519Roots, importKeyring, parseRootKeys, signKeyring } from "./keyring";
 import { packageHash } from "@/lib/webmail-compat/vendor/extension-package";
 
 function keypair() {
@@ -36,24 +36,24 @@ describe("release statements", () => {
 describe("keyrings", () => {
   const db = () => {
     const d = new Database(":memory:");
-    d.exec("create table keyrings (id integer primary key autoincrement, document text not null, created_at integer); create table signing_keys (key_id text primary key, public_key text not null, status text not null, not_before integer not null, not_after integer, created_at integer);");
+    d.exec("create table keyrings (id integer primary key autoincrement, document text not null, version integer not null default 1, created_at integer); create table signing_keys (key_id text primary key, alg text not null default 'ed25519', public_key text not null, status text not null, not_before integer not null, not_after integer, created_at integer);");
     return d;
   };
 
-  it("import only when signed by a trusted root and newer than the current one", () => {
+  it("import only when signed by a trusted root and newer than the current one", async () => {
     const root = keypair();
     const other = keypair();
     const online = keypair();
-    const trusted = parseRootKeys(root.raw);
+    const trusted = await parseRootKeys(root.raw);
     const keys = [{ keyId: keyIdOf(Buffer.from(online.raw, "base64")), publicKey: online.raw, status: "active" as const, notBefore: "2026-10-14T00:00:00.000Z", notAfter: null }];
     const doc = signKeyring({ issuedAt: "2026-10-14T10:00:00.000Z", keys }, root.pem);
-    expect(verifyKeyring(doc, trusted)).toBe(true);
+    expect(verifyKeyring(doc, ed25519Roots(trusted))).toBe(true);
 
     const sqlite = db();
-    expect(() => importKeyring(sqlite, signKeyring({ issuedAt: "2026-10-14T10:00:00.000Z", keys }, other.pem), trusted)).toThrow(/trusted root/);
-    expect(() => importKeyring(sqlite, { ...doc, keys: [{ ...keys[0], status: "revoked" }] }, trusted)).toThrow(/trusted root/);
-    importKeyring(sqlite, doc, trusted);
+    await expect(importKeyring(sqlite, signKeyring({ issuedAt: "2026-10-14T10:00:00.000Z", keys }, other.pem), trusted)).rejects.toThrow(/trusted root/);
+    await expect(importKeyring(sqlite, { ...doc, keys: [{ ...keys[0], status: "revoked" }] }, trusted)).rejects.toThrow(/trusted root/);
+    await importKeyring(sqlite, doc, trusted);
     expect(sqlite.prepare("select key_id, status from signing_keys").all()).toEqual([{ key_id: keys[0].keyId, status: "active" }]);
-    expect(() => importKeyring(sqlite, doc, trusted)).toThrow(/not newer/);
+    await expect(importKeyring(sqlite, doc, trusted)).rejects.toThrow(/not newer/);
   });
 });

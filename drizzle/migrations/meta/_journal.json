@@ -64,6 +64,13 @@
       "when": 1797000000000,
       "tag": "0008_bulwark_sub",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1798000000000,
+      "tag": "0009_hybrid_signatures",
+      "breakpoints": true
     }
   ]
 }

@@ -36,7 +36,7 @@ const shared = {
   SANDBOX_BUILD_CACHE: `${BASE}/data/build-cache`,
 };
 // Secrets only the worker needs never reach the web process.
-const WORKER_ONLY = ["SIGNING_KEY_FILE", "SMTP_PASSWORD", "SANDBOX_SSH_KEY"];
+const WORKER_ONLY = ["SIGNING_KEY_FILE", "HYBRID_SIGNING_KEY_FILE", "SMTP_PASSWORD", "SANDBOX_SSH_KEY"];
 const webEnv = Object.fromEntries(Object.entries(shared).filter(([k]) => !WORKER_ONLY.includes(k)));
 
 module.exports = {
