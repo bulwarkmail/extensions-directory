@@ -1,4 +1,4 @@
-// Copied from the webmail (bulwarkmail/webmail ce39aa74df, lib/pqc/signature.ts)
+// Copied from the webmail (bulwarkmail/webmail, lib/pqc/signature.ts; its hash is in webmail-hashes.json)
 // by scripts/sync-webmail-compat.mjs. Do not edit; sync again instead.
 /* eslint-disable */
 /**

@@ -1,5 +1,4 @@
 {
-  "commit": "ce39aa74df",
   "files": {
     "lib/pqc/bytes.ts": "668f19461478f7cef2fea788801822f627cb07e258f5bcc2dfa73418b0f070eb",
     "lib/pqc/ids.ts": "a9dfc560ae5bbaae1017626e13347c8dd1ef701d42d5e303f7ad2344d1bbb760",

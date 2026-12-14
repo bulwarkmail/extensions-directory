@@ -20,6 +20,8 @@ function webmailText(file: string): string {
   const text = fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n");
   if (!file.endsWith(".ts")) return text;
   expect(text, `${path.basename(file)} has lost the sync header`).toMatch(HEADER);
+  // A commit there would be one of a branch until it is merged, and gone after a squash.
+  expect(text.split("\n")[0], `${path.basename(file)} names a webmail commit`).not.toMatch(/\b[0-9a-f]{7,40}\b/);
   return text.replace(HEADER, "");
 }
 
