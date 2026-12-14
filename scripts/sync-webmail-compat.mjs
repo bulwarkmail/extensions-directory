@@ -15,6 +15,7 @@
 import fs from "fs";
 import path from "path";
 import { execFileSync } from "child_process";
+import { createHash } from "crypto";
 
 const webmail = path.resolve(process.argv[2] ?? "../..");
 const part = process.argv[3] ?? "all";
@@ -39,6 +40,8 @@ function resolveImport(from, spec) {
 const commit = execFileSync("git", ["-C", webmail, "rev-parse", "--short", "HEAD"]).toString().trim();
 const header = (rel) =>
   `// Copied from the webmail (bulwarkmail/webmail ${commit}, lib/${rel.replace(/\\/g, "/")})\n// by scripts/sync-webmail-compat.mjs. Do not edit; sync again instead.\n// @ts-nocheck\n/* eslint-disable */\n`;
+const pqcHeader = (name) =>
+  `// Copied from the webmail (bulwarkmail/webmail ${commit}, lib/pqc/${name})\n// by scripts/sync-webmail-compat.mjs. Do not edit; sync again instead.\n/* eslint-disable */\n`;
 
 function syncPackage() {
   const files = new Map(); // absolute source -> path relative to webmail lib/
@@ -76,17 +79,40 @@ function syncPackage() {
   console.log(`synced ${files.size} files and ${Object.keys(perms).length} permission texts from ${commit}`);
 }
 
-// lib/pqc's files import only each other (./x) and @noble, so they copy as they are.
+// Hashes of the webmail's files as synced, with line endings as LF, so a
+// checkout with CRLF hashes the same. tests/webmail-compat-pqc.test.ts
+// recomputes them over the copies and fails when a copy drifted.
+const HASHES = path.join(pqcOut, "webmail-hashes.json");
+const SHARED_VECTORS = "lib/admin/__tests__/fixtures/directory-signing.vectors.json";
+const lfHash = (text) => createHash("sha256").update(text.replace(/\r\n/g, "\n")).digest("hex");
+
+// lib/pqc's files import only each other (./x) and @noble, so they copy as
+// they are, type-checked like the directory's own code (no @ts-nocheck).
 function syncPqc() {
+  const before = fs.existsSync(HASHES) ? JSON.parse(fs.readFileSync(HASHES, "utf8")) : { files: {} };
+  const files = {};
   fs.rmSync(pqcOut, { recursive: true, force: true });
   fs.mkdirSync(pqcOut, { recursive: true });
   for (const name of PQC_FILES) {
     const src = fs.readFileSync(path.join(webmail, "lib", "pqc", name), "utf8");
     if (/from\s+["']@\//.test(src)) throw new Error(`lib/pqc/${name} imports from outside lib/pqc`);
-    fs.writeFileSync(path.join(pqcOut, name), `${header(`pqc/${name}`)}${src}`);
+    fs.writeFileSync(path.join(pqcOut, name), `${pqcHeader(name)}${src}`);
+    files[`lib/pqc/${name}`] = lfHash(src);
   }
-  fs.copyFileSync(path.join(webmail, "lib", "pqc", PQC_FIXTURE), path.join(pqcOut, path.basename(PQC_FIXTURE)));
+  const fixture = fs.readFileSync(path.join(webmail, "lib", "pqc", PQC_FIXTURE), "utf8");
+  fs.writeFileSync(path.join(pqcOut, path.basename(PQC_FIXTURE)), fixture);
+  files[`lib/pqc/${PQC_FIXTURE}`] = lfHash(fixture);
+  // The directory makes this file (tests/fixtures/make-signing-vectors.ts); the webmail keeps a copy.
+  const shared = path.join(webmail, SHARED_VECTORS);
+  if (fs.existsSync(shared)) files[SHARED_VECTORS] = lfHash(fs.readFileSync(shared, "utf8"));
+  fs.writeFileSync(HASHES, JSON.stringify({ commit, files }, null, 2) + "\n");
+
+  const changed = Object.keys(files).filter((f) => before.files[f] !== files[f]);
+  const gone = Object.keys(before.files).filter((f) => !(f in files));
   console.log(`synced lib/pqc (${PQC_FILES.join(", ")}) and its composite vectors from ${commit}`);
+  console.log(changed.length || gone.length
+    ? `changed since the last sync (${before.commit ?? "none"}): ${[...changed, ...gone.map((f) => `${f} (gone)`)].join(", ")}`
+    : `nothing changed since the last sync (${before.commit})`);
 }
 
 if (part !== "pqc") syncPackage();

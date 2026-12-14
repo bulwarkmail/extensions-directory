@@ -1,6 +1,5 @@
-// Copied from the webmail (bulwarkmail/webmail 8e35827088, lib/pqc/signature.ts)
+// Copied from the webmail (bulwarkmail/webmail ff7b958e37, lib/pqc/signature.ts)
 // by scripts/sync-webmail-compat.mjs. Do not edit; sync again instead.
-// @ts-nocheck
 /* eslint-disable */
 /**
  * Composite signatures, `mldsa65-ed25519`: id-MLDSA65-Ed25519-SHA512 from

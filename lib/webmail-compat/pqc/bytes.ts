@@ -1,6 +1,5 @@
-// Copied from the webmail (bulwarkmail/webmail 8e35827088, lib/pqc/bytes.ts)
+// Copied from the webmail (bulwarkmail/webmail ff7b958e37, lib/pqc/bytes.ts)
 // by scripts/sync-webmail-compat.mjs. Do not edit; sync again instead.
-// @ts-nocheck
 /* eslint-disable */
 /** Byte helpers for lib/pqc. WebCrypto takes ArrayBuffer-backed views only. */
 
