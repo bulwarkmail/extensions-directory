@@ -17,6 +17,7 @@ const eslintConfig = defineConfig([
     "action/dist/**",
     // Verbatim copies of webmail files (scripts/sync-webmail-compat.mjs).
     "lib/webmail-compat/vendor/**",
+    "lib/webmail-compat/pqc/**",
   ]),
   // Node scripts run outside Next as CommonJS, so require() is expected.
   {

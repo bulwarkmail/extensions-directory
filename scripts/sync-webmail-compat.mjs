@@ -1,18 +1,29 @@
-// Copies the webmail's package validator into lib/webmail-compat/vendor, so
-// the directory accepts exactly what a webmail would install, and the
-// permission texts the webmail shows, so the directory shows the same ones.
+// Copies from the webmail, so both sides agree byte for byte:
 //
-//   node scripts/sync-webmail-compat.mjs <path to the webmail checkout>
+// - package: the package validator into lib/webmail-compat/vendor, so the
+//   directory accepts exactly what a webmail would install, and the
+//   permission texts the webmail shows, so the directory shows the same ones.
+// - pqc: the composite signature scheme (lib/pqc) and its vector file into
+//   lib/webmail-compat/pqc, so the directory signs in the format the webmail
+//   verifies (lib/signing/hybrid.ts).
 //
-// The copied files are not edited by hand; run this again after the
-// webmail changes them. Only import paths are rewritten (@/lib/x -> ./x).
+//   node scripts/sync-webmail-compat.mjs <path to the webmail checkout> [package|pqc]
+//
+// Without a part, both are synced. The copied files are not edited by hand;
+// run this again after the webmail changes them. Only import paths are
+// rewritten (@/lib/x -> ./x).
 import fs from "fs";
 import path from "path";
 import { execFileSync } from "child_process";
 
 const webmail = path.resolve(process.argv[2] ?? "../..");
+const part = process.argv[3] ?? "all";
+if (!["all", "package", "pqc"].includes(part)) throw new Error(`unknown part ${part}: package or pqc`);
 const out = path.resolve(import.meta.dirname, "..", "lib", "webmail-compat", "vendor");
+const pqcOut = path.resolve(import.meta.dirname, "..", "lib", "webmail-compat", "pqc");
 const ENTRY = "lib/extension-package.ts";
+const PQC_FILES = ["bytes.ts", "ids.ts", "signature.ts"];
+const PQC_FIXTURE = "__tests__/fixtures/mldsa65-ed25519.bulwark.json";
 
 function resolveImport(from, spec) {
   let base;
@@ -25,37 +36,58 @@ function resolveImport(from, spec) {
   throw new Error(`cannot resolve ${spec} from ${from}`);
 }
 
-const files = new Map(); // absolute source -> path relative to webmail lib/
-function walk(file) {
-  if (files.has(file)) return;
-  const rel = path.relative(path.join(webmail, "lib"), file);
-  if (rel.startsWith("..")) throw new Error(`${file} is outside lib/`);
-  files.set(file, rel);
-  const src = fs.readFileSync(file, "utf8");
-  for (const m of src.matchAll(/(?:import|export)\s[^;]*?from\s+["']([^"']+)["']/g)) {
-    const target = resolveImport(file, m[1]);
-    if (target) walk(target);
-  }
-}
-walk(path.join(webmail, ENTRY));
-
 const commit = execFileSync("git", ["-C", webmail, "rev-parse", "--short", "HEAD"]).toString().trim();
-fs.rmSync(out, { recursive: true, force: true });
-for (const [abs, rel] of files) {
-  let src = fs.readFileSync(abs, "utf8");
-  src = src.replace(/(from\s+["'])@\/lib\/([^"']+)(["'])/g, (_m, a, target, z) => {
-    let r = path.relative(path.dirname(rel), target).replace(/\\/g, "/");
-    if (!r.startsWith(".")) r = `./${r}`;
-    return `${a}${r}${z}`;
-  });
-  const dest = path.join(out, rel);
-  fs.mkdirSync(path.dirname(dest), { recursive: true });
-  fs.writeFileSync(dest, `// Copied from the webmail (bulwarkmail/webmail ${commit}, lib/${rel.replace(/\\/g, "/")})\n// by scripts/sync-webmail-compat.mjs. Do not edit; sync again instead.\n// @ts-nocheck\n/* eslint-disable */\n${src}`);
+const header = (rel) =>
+  `// Copied from the webmail (bulwarkmail/webmail ${commit}, lib/${rel.replace(/\\/g, "/")})\n// by scripts/sync-webmail-compat.mjs. Do not edit; sync again instead.\n// @ts-nocheck\n/* eslint-disable */\n`;
+
+function syncPackage() {
+  const files = new Map(); // absolute source -> path relative to webmail lib/
+  const walk = (file) => {
+    if (files.has(file)) return;
+    const rel = path.relative(path.join(webmail, "lib"), file);
+    if (rel.startsWith("..")) throw new Error(`${file} is outside lib/`);
+    files.set(file, rel);
+    const src = fs.readFileSync(file, "utf8");
+    for (const m of src.matchAll(/(?:import|export)\s[^;]*?from\s+["']([^"']+)["']/g)) {
+      const target = resolveImport(file, m[1]);
+      if (target) walk(target);
+    }
+  };
+  walk(path.join(webmail, ENTRY));
+
+  fs.rmSync(out, { recursive: true, force: true });
+  for (const [abs, rel] of files) {
+    let src = fs.readFileSync(abs, "utf8");
+    src = src.replace(/(from\s+["'])@\/lib\/([^"']+)(["'])/g, (_m, a, target, z) => {
+      let r = path.relative(path.dirname(rel), target).replace(/\\/g, "/");
+      if (!r.startsWith(".")) r = `./${r}`;
+      return `${a}${r}${z}`;
+    });
+    const dest = path.join(out, rel);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, `${header(rel)}${src}`);
+  }
+
+  // Permission titles and descriptions as the webmail's consent dialog shows them.
+  const common = JSON.parse(fs.readFileSync(path.join(webmail, "locales", "en", "common.json"), "utf8"));
+  const perms = common?.plugins?.permissions ?? {};
+  fs.writeFileSync(path.join(out, "permission-texts.json"), JSON.stringify(perms, null, 2) + "\n");
+  fs.writeFileSync(path.join(out, "source.ts"), `// Generated by scripts/sync-webmail-compat.mjs.\nexport const WEBMAIL_SOURCE = "bulwarkmail/webmail ${commit}";\n`);
+  console.log(`synced ${files.size} files and ${Object.keys(perms).length} permission texts from ${commit}`);
 }
 
-// Permission titles and descriptions as the webmail's consent dialog shows them.
-const common = JSON.parse(fs.readFileSync(path.join(webmail, "locales", "en", "common.json"), "utf8"));
-const perms = common?.plugins?.permissions ?? {};
-fs.writeFileSync(path.join(out, "permission-texts.json"), JSON.stringify(perms, null, 2) + "\n");
-fs.writeFileSync(path.join(out, "source.ts"), `// Generated by scripts/sync-webmail-compat.mjs.\nexport const WEBMAIL_SOURCE = "bulwarkmail/webmail ${commit}";\n`);
-console.log(`synced ${files.size} files and ${Object.keys(perms).length} permission texts from ${commit}`);
+// lib/pqc's files import only each other (./x) and @noble, so they copy as they are.
+function syncPqc() {
+  fs.rmSync(pqcOut, { recursive: true, force: true });
+  fs.mkdirSync(pqcOut, { recursive: true });
+  for (const name of PQC_FILES) {
+    const src = fs.readFileSync(path.join(webmail, "lib", "pqc", name), "utf8");
+    if (/from\s+["']@\//.test(src)) throw new Error(`lib/pqc/${name} imports from outside lib/pqc`);
+    fs.writeFileSync(path.join(pqcOut, name), `${header(`pqc/${name}`)}${src}`);
+  }
+  fs.copyFileSync(path.join(webmail, "lib", "pqc", PQC_FIXTURE), path.join(pqcOut, path.basename(PQC_FIXTURE)));
+  console.log(`synced lib/pqc (${PQC_FILES.join(", ")}) and its composite vectors from ${commit}`);
+}
+
+if (part !== "pqc") syncPackage();
+if (part !== "package") syncPqc();
