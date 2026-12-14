@@ -113,7 +113,7 @@ describe("signature documents and the re-sign job", () => {
     db.update(schema.extensionVersions).set({ signedStatement: null }).where(eq(schema.extensionVersions.id, "ver-nord-200")).run();
     const rerun = await resignHybrid(signer, { write: true });
     expect(rerun.current).toBe(1);
-    expect(rerun.noStatement).toEqual(["nord@2.0.0"]);
+    expect(rerun.noValidStatement).toEqual(["nord@2.0.0"]);
     expect(hybridColumns().filter((r) => r.k === signer.keyId).length).toBe(signedBefore + rerun.sign.length);
   });
 

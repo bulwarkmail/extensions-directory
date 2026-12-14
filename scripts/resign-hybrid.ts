@@ -19,7 +19,7 @@ async function main(): Promise<void> {
   if (!signer) throw new Error("HYBRID_SIGNING_KEY_FILE is not set");
   const result = await resignHybrid(signer, { write: args.includes("--write") });
   for (const label of result.sign) console.log(`${result.written ? "signed" : "would sign"} ${label}`);
-  for (const label of result.noStatement) console.log(`left alone, no signed v1 statement: ${label}`);
+  for (const label of result.noValidStatement) console.log(`left alone, no valid statement (no signed Ed25519 statement of its own that verifies): ${label}`);
   console.log(`${result.sign.length} ${result.written ? "signed" : "to sign (dry run, nothing written; add --write)"}, ${result.current} already signed by ${signer.keyId}`);
 }
 
