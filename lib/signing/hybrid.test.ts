@@ -28,7 +28,7 @@ import {
   type KeyringV2,
 } from "./hybrid";
 import { importKeyring, parseRootKeys, signKeyring } from "./keyring";
-import { keyFileProblem } from "./key-file";
+import { keyFileProblem, SigningKeyError } from "./key-file";
 
 const signKeyringPem = (body: Parameters<typeof signKeyring>[0], key: crypto.KeyObject) => signKeyring(body, key.export({ type: "pkcs8", format: "pem" }) as string);
 
@@ -248,7 +248,10 @@ describe("signing key files", () => {
     process.env.HYBRID_SIGNING_KEY_FILE = loose;
     resetHybridSignerCache();
     try {
-      await expect(onlineHybridSigner()).rejects.toThrow(/HYBRID_SIGNING_KEY_FILE: .*chmod 600/);
+      const error = await onlineHybridSigner().then(() => null, (err: unknown) => err);
+      expect(error).toBeInstanceOf(SigningKeyError);
+      expect((error as SigningKeyError).message).toBe("the directory's signing key is not set up");
+      expect((error as SigningKeyError).detail).toMatch(/^HYBRID_SIGNING_KEY_FILE: .*chmod 600/);
     } finally {
       delete process.env.HYBRID_SIGNING_KEY_FILE;
       resetHybridSignerCache();

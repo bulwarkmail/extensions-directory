@@ -17,7 +17,6 @@
 //
 // The signature is a document of its own instead of a response header:
 // 4.5 KB of base64 in one header is past the header buffer of common proxies.
-import fs from "fs";
 import { fromBase64, toBase64, utf8 } from "@/lib/webmail-compat/pqc/bytes";
 import { ALG_MLDSA65_ED25519, SIGNATURE_CONTEXTS } from "@/lib/webmail-compat/pqc/ids";
 import {
@@ -30,7 +29,7 @@ import {
   verifyComposite,
 } from "@/lib/webmail-compat/pqc/signature";
 import { canonicalJson, keyIdOf, type ReleaseStatement } from "./index";
-import { keyFileProblem } from "./key-file";
+import { readKeyFile, SigningKeyError } from "./key-file";
 
 // Annotated, so the literal type survives in object literals.
 export const HYBRID_ALG: typeof ALG_MLDSA65_ED25519 = ALG_MLDSA65_ED25519;
@@ -126,9 +125,15 @@ let cached: Promise<HybridSigner | null> | undefined;
 export function onlineHybridSigner(): Promise<HybridSigner | null> {
   if (cached !== undefined) return cached;
   const file = process.env.HYBRID_SIGNING_KEY_FILE?.trim();
-  const problem = file ? keyFileProblem(file) : null;
-  if (problem) return Promise.reject(new Error(`HYBRID_SIGNING_KEY_FILE: ${problem}`));
-  cached = file ? hybridSignerFromSecret(fs.readFileSync(file, "utf8")) : Promise.resolve(null);
+  let text: string;
+  try {
+    text = file ? readKeyFile("HYBRID_SIGNING_KEY_FILE", file, true) : "";
+  } catch (err) {
+    return Promise.reject(err);
+  }
+  cached = file ? hybridSignerFromSecret(text).catch((err) => {
+    throw new SigningKeyError(`HYBRID_SIGNING_KEY_FILE: ${err instanceof Error ? err.message : String(err)}`);
+  }) : Promise.resolve(null);
   cached.catch(() => { cached = undefined; });
   return cached;
 }

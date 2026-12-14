@@ -13,6 +13,8 @@ import { grantOf } from "@/lib/webmail-compat/grants";
 import { getStoredFile, storeBundleFile, storeMedia } from "@/lib/storage";
 import { onlineSigner, releaseStatement } from "@/lib/signing";
 import { onlineHybridSigner, releaseStatementV2, RELEASE_CONTEXT } from "@/lib/signing/hybrid";
+import { resignHybrid } from "@/lib/signing/resign-hybrid";
+import { SigningKeyError } from "@/lib/signing/key-file";
 import { refreshLatest } from "@/lib/release-caches";
 import { servableVersions } from "@/lib/bundle-response";
 import { isPrerelease } from "@/lib/semver";
@@ -169,6 +171,31 @@ export async function publishSubmission(sub: Submission): Promise<void> {
   await audit(SYSTEM, "version.publish", { kind: "version", id: versionId }, { slug: ext.slug, version: sub.version, sha256, signed: !!signer, signedPostQuantum: !!hybridSigner });
   await queueNotification(sub.authorId, "submission.approved", { submissionId: sub.id, slug: ext.slug, version: sub.version, notes: sub.reviewNotes });
   await clearStaging(sub.id).catch(() => {});
+}
+
+/**
+ * Both signing jobs, at worker start and with the chores every minute: every
+ * servable version gets the current Ed25519 key's signature and, when the
+ * worker has a hybrid key, the current hybrid key's. A version that becomes
+ * servable again (unsuspended, unarchived) or was suspended while a key was
+ * rotated is caught up here; what is already current costs one select. A
+ * failure is logged and tried again at the next run.
+ */
+export async function signServableVersions(): Promise<{ ed25519: number; hybrid: number }> {
+  const ed25519 = await signPublishedVersions().catch((err) => {
+    console.error("worker: signing published versions failed", err instanceof SigningKeyError ? err.detail : err);
+    return 0;
+  });
+  if (ed25519) console.log(`worker: signed ${ed25519} versions with the Ed25519 key`);
+  let hybrid = 0;
+  try {
+    const signer = await onlineHybridSigner();
+    if (signer) hybrid = (await resignHybrid(signer, { write: true })).sign.length;
+  } catch (err) {
+    console.error("worker: post-quantum signing failed", err instanceof SigningKeyError ? err.detail : err);
+  }
+  if (hybrid) console.log(`worker: signed ${hybrid} versions with the post-quantum key`);
+  return { ed25519, hybrid };
 }
 
 /** Sign every servable version that has no signature from the current key. */

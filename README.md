@@ -126,7 +126,7 @@ only). The keys allowed to sign are listed in a keyring signed by an offline roo
 pins the root key. Both keys are in the vault (collection Agent), each in the item's hidden field
 `private_key`, never in its notes. To rotate the online key, generate a
 new one, sign a new keyring with both keys (the old one `retired`) and import it on the server; the
-worker re-signs every version with the new key when it starts. Commands: [`scripts/keys.ts`](scripts/keys.ts).
+worker signs every served version with the current key when it starts and every minute after. Commands: [`scripts/keys.ts`](scripts/keys.ts).
 
 ### Post-quantum signatures
 
@@ -168,9 +168,14 @@ To switch it on, in this order:
 4. Sign the versions published before: `node deploy/dist/resign-hybrid.cjs` lists them and writes
    nothing; `node deploy/dist/resign-hybrid.cjs --write` signs them. It signs only what the bundle
    download serves (no rejected or pending versions, nothing of a suspended extension), takes each
-   statement from the version's signed Ed25519 statement, and writes each version together with its
-   audit entry. It skips versions already signed by the current key, so it can run again at any time,
-   also after it stopped half-way.
+   statement from the version's signed Ed25519 statement (only when that signature verifies and the
+   statement names the version's own extension, version and bundle; it lists the others as "no valid
+   statement" and leaves them alone), and writes each version together with its audit entry. It skips
+   versions already signed by the current key, so it can run again at any time, also after it stopped
+   half-way. The worker does the same by itself at start and every minute once `HYBRID_SIGNING_KEY_FILE`
+   is set, so a version that is served again later (an extension unsuspended or unarchived, or one
+   suspended while a key was rotated) carries the current key's signature within a minute; the script is
+   for doing it at once and seeing what it signs.
 5. Check `/api/v3/keys` and the signature of one version. Only then a webmail release pins the root.
    From that release on, the webmail refuses the official directory's bundles without a valid hybrid
    signature.
@@ -179,9 +184,11 @@ Rotating the hybrid online key: webmails take a post-quantum signature only from
 lists as `active`, so the old key stays active until every version carries the new key's signature:
 
 1. Sign and import a keyring v2 that lists both keys as `active`.
-2. Replace the key file with the new key and restart the worker.
-3. Run `resign-hybrid.cjs --write`.
-4. Sign and import a keyring v2 with the old key `retired`, or `revoked` if it leaked.
+2. Wait at least 10 minutes. Webmails keep a keyring for 10 minutes; newer ones fetch it again once for
+   a key they don't know, older ones don't, and would refuse the new key's signatures until then.
+3. Replace the key file with the new key and restart the worker.
+4. Run `resign-hybrid.cjs --write` (or wait for the worker's next minute).
+5. Sign and import a keyring v2 with the old key `retired`, or `revoked` if it leaked.
 
 A self-hosted directory does the same with its own keys. A webmail that has the directory's hybrid root
 in `EXTENSION_DIRECTORY_ROOT_KEYS` accepts only hybrid signatures from it.

@@ -8,7 +8,8 @@ import { and, eq, inArray, lt, sql } from "drizzle-orm";
 import { db } from "./db/client";
 import { authors, downloadStats, extensions, oidcTokenUses, rateLimits, submissions } from "./db/schema";
 import { processSubmission } from "./pipeline/process";
-import { PublishError, publishSubmission, signPublishedVersions } from "./pipeline/publish";
+import { PublishError, publishSubmission, signServableVersions } from "./pipeline/publish";
+import { SigningKeyError } from "./signing/key-file";
 import { clearStaging, stagingRoot } from "./pipeline/staging";
 import { audit, SYSTEM } from "./audit";
 import { queueNotification } from "./notify";
@@ -41,9 +42,12 @@ export async function runOnce(): Promise<boolean> {
       await publishSubmission(publishing);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
+      // A key problem names the server's paths: those go to the log and the audit entry, not to the author.
+      const detail = err instanceof SigningKeyError ? err.detail : message;
+      if (err instanceof SigningKeyError) console.error(`worker: ${detail}`);
       // Back to the reviewer, with the reason.
       await db.update(submissions).set({ status: "awaiting_review", claimedAt: null, error: `Publishing failed: ${message}` }).where(eq(submissions.id, publishing.id));
-      await audit(SYSTEM, "submission.publish_failed", { kind: "submission", id: publishing.id }, { error: message, expected: err instanceof PublishError });
+      await audit(SYSTEM, "submission.publish_failed", { kind: "submission", id: publishing.id }, { error: detail, expected: err instanceof PublishError });
     }
     return true;
   }
@@ -117,11 +121,7 @@ export async function startWorker(opts: { idleMs?: number; signal?: AbortSignal 
   if (!process.env.HYBRID_SIGNING_KEY_FILE?.trim()) {
     console.warn("worker: HYBRID_SIGNING_KEY_FILE is not set: new versions get no post-quantum signature (README, \"Post-quantum signatures\")");
   }
-  const signed = await signPublishedVersions().catch((err) => {
-    console.error("worker: signing published versions failed", err);
-    return 0;
-  });
-  if (signed) console.log(`worker: signed ${signed} published versions`);
+  await signServableVersions();
   let lastChores = 0;
   while (!opts.signal?.aborted) {
     try {
@@ -129,6 +129,9 @@ export async function startWorker(opts: { idleMs?: number; signal?: AbortSignal 
         lastChores = Date.now();
         await recoverLeases();
         await housekeeping();
+        // Versions that became servable again (an extension unsuspended or
+        // unarchived) get the current keys' signatures within a minute.
+        await signServableVersions();
         await sendPending();
       }
       if (await runOnce()) continue;

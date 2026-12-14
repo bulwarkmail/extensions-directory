@@ -232,6 +232,25 @@ describe("review", () => {
     expect(sub(id)).toMatchObject({ status: "awaiting_review", error: expect.stringContaining("Publishing failed") });
   });
 
+  it("tells the author only that the signing key isn't set up, and keeps the path for the log and the audit entry", async () => {
+    const id = await ready("6.4.0", 90);
+    const saved = process.env.HYBRID_SIGNING_KEY_FILE;
+    const missing = path.join(os.tmpdir(), "extdir-no-such-dir", "signing-hybrid.json");
+    process.env.HYBRID_SIGNING_KEY_FILE = missing;
+    resetHybridSignerCache();
+    try {
+      await approveSubmission(id, "staff", null);
+      await drain();
+      expect(sub(id)).toMatchObject({ status: "awaiting_review", error: "Publishing failed: the directory's signing key is not set up" });
+      const entry = db.select().from(schema.auditLog).where(and(eq(schema.auditLog.action, "submission.publish_failed"), eq(schema.auditLog.targetId, id))).get();
+      expect(String((entry?.details as { error?: string } | null)?.error)).toContain("HYBRID_SIGNING_KEY_FILE");
+      expect(String((entry?.details as { error?: string } | null)?.error)).toContain("extdir-no-such-dir");
+    } finally {
+      process.env.HYBRID_SIGNING_KEY_FILE = saved;
+      resetHybridSignerCache();
+    }
+  });
+
   it("never approves a dry run", async () => {
     addRepo("alice/plugins", { refs: { x: sha(13) }, commits: { [sha(13)]: Object.fromEntries(Object.entries(plainPlugin("jitsi-meet", "7.0.0")).map(([k, v]) => [`jitsi-meet/${k}`, v])) } });
     const { submission } = await web("author-alice", "x", { dryRun: true });
