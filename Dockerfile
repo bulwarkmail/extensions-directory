@@ -1,5 +1,5 @@
 # The Node major CI and the server use.
-FROM node:24-alpine AS base
+FROM node:25-alpine AS base
 
 # Install dependencies
 FROM base AS deps
