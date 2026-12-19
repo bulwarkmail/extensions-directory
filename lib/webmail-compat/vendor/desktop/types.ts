@@ -1,4 +1,4 @@
-// Copied from the webmail (bulwarkmail/webmail 5434b6fa2, lib/desktop/types.ts)
+// Copied from the webmail (bulwarkmail/webmail be6138c1, lib/desktop/types.ts)
 // by scripts/sync-webmail-compat.mjs. Do not edit; sync again instead.
 // @ts-nocheck
 /* eslint-disable */
@@ -159,9 +159,11 @@ export interface DesktopMenuBridge {
   onCommand?: (listener: (id: string) => void) => () => void;
   /**
    * File > Change connection…, once the page asked: restarts on the first screen. False
-   * where a policy forces the connection. An older shell has none.
+   * where a policy forces the connection. An older shell has none. `page` 'org': the first
+   * screen opens on the organisation's web address (desktop#5); a shell before that ignores
+   * it and opens on the email address.
    */
-  changeConnection?: () => Promise<boolean>;
+  changeConnection?: (page?: 'org') => Promise<boolean>;
   /** Shows a native menu. At the pointer when `at` is left out. Answers with the id picked, or null. */
   popup?: (items: DesktopNativeMenuItem[], at?: { x: number; y: number }) => Promise<string | null>;
   /** The strip that stands in for a menu bar in a window with no native bar. */
@@ -415,6 +417,12 @@ export interface DesktopUpdateState {
   /** The version the status is about. */
   target?: string;
   percent?: number;
+  /**
+   * Why it is `error`, only then. `update-refused`: the update's signature was missing or wrong,
+   * or the check could not be loaded, so it was not installed. Absent for a plain error (no
+   * connection) and from older shells. Other values may come later: treat them as a plain error.
+   */
+  problem?: 'update-refused' | (string & {});
 }
 
 export interface DesktopUpdatesBridge {

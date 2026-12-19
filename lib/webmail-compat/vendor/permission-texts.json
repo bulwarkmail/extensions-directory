@@ -149,6 +149,10 @@
     "title": "Use the webmail server for you",
     "body": "Call these server endpoints with your login:"
   },
+  "translate": {
+    "title": "Translate text through this server",
+    "body": "Send the text of messages you translate to the translation service your administrator set up for this server."
+  },
   "http_fetch": {
     "title": "Connect to other websites",
     "body": "Send requests to these sites. Anything the plugin can read may be sent there:"
@@ -288,6 +292,10 @@
   "email_forward": {
     "title": "Forward your mail",
     "body": "Forward messages from your account with their attachments, without opening the composer. You are asked before the first forward to each address."
+  },
+  "ui_notices": {
+    "title": "Show notice panels",
+    "body": "Show a small panel of its own at the bottom of the screen, where the app's messages appear, for example for an incoming call. It doesn't block the page, you can keep typing, and you can close it. Each one names the plugin."
   },
   "ui_notifications": {
     "title": "Show notifications",

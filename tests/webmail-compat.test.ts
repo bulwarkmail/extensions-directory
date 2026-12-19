@@ -59,4 +59,64 @@ describe("webmail compat", () => {
     expect(bad.ok).toBe(false);
     expect(bad.errors.join()).toMatch(/"print" must be an object/);
   });
+
+  it("accepts webmail 1.24 settingsSchema and configSchema additions (object select options, list fields, extras)", async () => {
+    const zip = new JSZip();
+    zip.file(
+      "manifest.json",
+      JSON.stringify({
+        id: "team-inbox",
+        name: "Team inbox",
+        version: "1.5.0",
+        author: "Test",
+        description: "A test plugin",
+        type: "ui-extension",
+        entrypoint: "index.js",
+        permissions: ["translate", "ui:notices"],
+        settingsSchema: {
+          position: {
+            type: "select",
+            label: "Position",
+            default: "top",
+            options: [
+              { value: "top", label: "Top" },
+              { value: "bottom", label: "Bottom" },
+            ],
+          },
+          ignoredDomains: {
+            type: "list",
+            label: "Ignored domains",
+            items: "domain",
+            default: ["example.org"],
+          },
+          apiToken: {
+            type: "secret",
+            label: "API token",
+            default: "",
+          },
+        },
+        configSchema: {
+          trustedDomains: {
+            type: "list",
+            label: "Trusted domains",
+            items: "domain",
+            default: ["bulwarkmail.org"],
+          },
+          mode: {
+            type: "select",
+            label: "Mode",
+            options: ["strict", "relaxed"],
+            default: "strict",
+          },
+        },
+      }),
+    );
+    zip.file("index.js", "module.exports = { activate() {} };\n");
+    const result = await checkBundle(await zip.generateAsync({ type: "uint8array" }), "plugin", "team-inbox");
+    expect(result.errors).toEqual([]);
+    expect(result.ok).toBe(true);
+    expect(KNOWN_PERMISSIONS).toContain("translate");
+    expect(KNOWN_PERMISSIONS).toContain("ui:notices");
+    expect(HIGH_RISK_PERMISSIONS.has("translate")).toBe(true);
+  });
 });

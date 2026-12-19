@@ -1,4 +1,4 @@
-// Copied from the webmail (bulwarkmail/webmail 5434b6fa2, lib/plugin-sandbox/assistant/b.types.ts)
+// Copied from the webmail (bulwarkmail/webmail be6138c1, lib/plugin-sandbox/assistant/b.types.ts)
 // by scripts/sync-webmail-compat.mjs. Do not edit; sync again instead.
 // @ts-nocheck
 /* eslint-disable */
