@@ -30,7 +30,7 @@ export const LIMITS = {
 
 /** Same rules as the webmail's consent dialog (lib/plugin-sandbox/permission-text.ts). */
 export const HIGH_RISK_PERMISSIONS: ReadonlySet<string> = new Set([
-  "crypto:full", "keystore", "email:read", "email:send", "email:raw-send", "email:forward", "email:blob-read",
+  "crypto:full", "keystore", "media:microphone", "media:camera", "media:screen", "email:read", "email:send", "email:raw-send", "email:forward", "email:blob-read",
   "email:blob-write", "email:render-takeover", "http:fetch", "http:post", "translate", "links:check",
   "filters:write", "http:proxy", "compose:check", "identity:write", "vacation:write",
   "calendar:respond", "settings:change",
