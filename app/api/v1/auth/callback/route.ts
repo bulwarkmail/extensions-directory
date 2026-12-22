@@ -6,6 +6,7 @@ import { takePendingLogin } from "@/lib/auth/pending-login";
 import { safeReturnTo } from "@/lib/auth/return-to";
 import { getSession } from "@/lib/auth/session";
 import { authorForSignIn } from "@/lib/auth/sign-in";
+import { SIGNIN_RESTART_COOKIE, SIGNIN_RESTART_MAX_AGE, restartLostSignIn } from "@/lib/auth/silent-sign-in";
 import { errorResponse } from "@/lib/utils";
 
 // The way back from Bulwark ID. Starts a session for the Bulwark account,
@@ -18,6 +19,11 @@ export async function GET(request: NextRequest) {
   const session = await getSession();
   const store = await cookies();
   const config = bulwarkIdConfig();
+
+  if (restartLostSignIn({ params: request.nextUrl.searchParams, pending, restarted: store.has(SIGNIN_RESTART_COOKIE) })) {
+    store.set(SIGNIN_RESTART_COOKIE, "1", { path: "/api/v1/auth", maxAge: SIGNIN_RESTART_MAX_AGE, httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production" });
+    return Response.redirect(`${site}/api/v1/auth/login`);
+  }
 
   let identity;
   try {
@@ -55,6 +61,7 @@ export async function GET(request: NextRequest) {
     await session.save();
     store.set(HINT_COOKIE, encodeHint(name, identity.githubLogin), hintCookieOptions());
     store.set(SSO_TRY_COOKIE, "", { path: "/", maxAge: 0 });
+    store.set(SIGNIN_RESTART_COOKIE, "", { path: "/api/v1/auth", maxAge: 0 });
     if (result.reason === "banned" && !pending?.silent) return Response.redirect(`${site}/banned`);
     return Response.redirect(`${site}${returnTo}`);
   } catch (error) {

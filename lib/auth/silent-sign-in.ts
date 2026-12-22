@@ -42,3 +42,18 @@ export function wantsSilentSignIn(input: SilentSignInInput): boolean {
 export function silentSignInPath(pathname: string, search: string): string {
   return `/api/v1/auth/login?prompt=none&returnTo=${encodeURIComponent(`${pathname}${search}`)}`;
 }
+
+/** Set when the callback starts a lost sign-in over; while it is there no second restart is made. Host-only. */
+export const SIGNIN_RESTART_COOKIE = "ext_signin_restart";
+export const SIGNIN_RESTART_MAX_AGE = 60;
+
+/**
+ * Whether to start a sign-in over that Bulwark ID finished but this browser
+ * has no pending login for: the emailed sign-in link was opened in another
+ * browser or on a phone, or after the pending cookie's ten minutes. The person
+ * is signed in at Bulwark ID by then, so the new attempt passes straight
+ * through. Only once a minute, so a browser that drops cookies can't loop.
+ */
+export function restartLostSignIn(input: { params: URLSearchParams; pending: unknown; restarted: boolean }): boolean {
+  return input.pending === null && !input.params.has("error") && Boolean(input.params.get("code")) && !input.restarted;
+}

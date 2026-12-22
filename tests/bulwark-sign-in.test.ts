@@ -214,6 +214,18 @@ describe("failures", () => {
     expect((await session()).user?.id).toBe("author-ada");
   });
 
+  it("a sign-in finished in another browser starts over, once", async () => {
+    // The emailed link was opened on a phone: a code, but no pending login here.
+    const link = new URLSearchParams({ code: "good-code", state: "from-the-other-browser" });
+    expect(await callback(link)).toBe("https://extensions.test/api/v1/auth/login");
+    expect((await session()).account).toBeNull();
+    // A browser that keeps losing the pending login gets the message, not a loop.
+    expect(await callback(link)).toBe("status 400");
+    // The new attempt goes through and ends signed in.
+    expect(await signInWith({ sub: "bw-ada", name: "Ada", github_id: "1001", github_login: "ada" })).toBe("https://extensions.test/dashboard");
+    expect((await session()).user?.id).toBe("author-ada");
+  });
+
   it("a state that doesn't match is refused", async () => {
     claims = { sub: "bw-ada", github_id: "1001", github_login: "ada" };
     const { GET: login } = await import("@/app/api/v1/auth/login/route");
