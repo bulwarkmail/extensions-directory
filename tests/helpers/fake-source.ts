@@ -9,6 +9,8 @@ export interface FakeRepo {
   refs: Record<string, string>;
   commits: Record<string, Record<string, string | Uint8Array>>;
   releases?: Record<string, string>;
+  /** Commits on the default branch besides its head. */
+  history?: string[];
 }
 
 export const repos = new Map<string, FakeRepo>();
@@ -24,6 +26,7 @@ export function addRepo(name: string, r: Partial<FakeRepo> & { commits: FakeRepo
     refs: r.refs ?? {},
     commits: r.commits,
     releases: r.releases ?? {},
+    history: r.history ?? [],
   };
   repos.set(name.toLowerCase(), repo);
   return repo;
@@ -45,6 +48,15 @@ export const fakeSource: Source = {
     if (!r) return null;
     if (r.commits[ref]) return ref;
     return r.refs[ref] ?? r.refs[ref.replace(/^refs\/(tags|heads)\//, "")] ?? null;
+  },
+  async resolveNamed(name, kind, ref) {
+    calls.push(`resolve ${name} ${kind}/${ref}`);
+    const r = repo(name);
+    return r?.refs[`refs/${kind}/${ref}`] ?? null;
+  },
+  async onBranch(name, commit, branch) {
+    const r = repo(name);
+    return !!r && (r.refs[`refs/heads/${branch}`] === commit || !!r.history?.includes(commit));
   },
   async archive(name, commit) {
     calls.push(`archive ${name} ${commit}`);

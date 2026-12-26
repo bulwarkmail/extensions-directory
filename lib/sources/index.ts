@@ -7,6 +7,8 @@ import type { SourceHost } from "@/lib/db/schema";
 export { SourceError };
 
 export const MAX_ARCHIVE_BYTES = 100 * 1024 * 1024;
+/** A comparison lists changed files with their diffs. */
+const MAX_COMPARE_BYTES = 20 * 1024 * 1024;
 
 export interface RepoInfo {
   /** Canonical owner/name as the host spells it. */
@@ -23,6 +25,10 @@ export interface Source {
   repoInfo(repo: string): Promise<RepoInfo | null>;
   /** Commit SHA for a branch, tag or SHA, or null when it doesn't exist. */
   resolveRef(repo: string, ref: string): Promise<string | null>;
+  /** Commit SHA of the repository's own tag or branch of that name, or null. */
+  resolveNamed(repo: string, kind: "tags" | "heads", name: string): Promise<string | null>;
+  /** Whether the commit is part of the branch's history. */
+  onBranch(repo: string, sha: string, branch: string): Promise<boolean>;
   archive(repo: string, sha: string): Promise<Buffer>;
   file(repo: string, sha: string, path: string, maxBytes: number): Promise<Buffer | null>;
   releaseNotes(repo: string, tag: string): Promise<string | null>;
@@ -73,6 +79,13 @@ const github: Source = {
     });
     return r?.sha && SHA_RE.test(r.sha) ? r.sha : null;
   },
+  async resolveNamed(repo, kind, name) {
+    return this.resolveRef(repo, `${kind}/${name}`);
+  },
+  async onBranch(repo, sha, branch) {
+    const r = await getJson<{ status?: string }>(`https://api.github.com/repos/${repoName("github.com", repo)}/compare/${commitSha(sha)}...${enc(branch)}?per_page=1`, { headers: githubHeaders(), maxBytes: MAX_COMPARE_BYTES });
+    return r?.status === "ahead" || r?.status === "identical";
+  },
   async archive(repo, sha) {
     const b = await get(`https://api.github.com/repos/${repoName("github.com", repo)}/zipball/${commitSha(sha)}`, { headers: githubHeaders(), maxBytes: MAX_ARCHIVE_BYTES, timeoutMs: 120_000 });
     if (!b) throw new SourceError(`No archive for ${repo}@${sha}`);
@@ -100,6 +113,14 @@ const gitlab: Source = {
   async resolveRef(repo, ref) {
     const r = await getJson<{ id?: string }>(`https://gitlab.com/api/v4/projects/${enc(repoName("gitlab.com", repo))}/repository/commits/${enc(ref)}`);
     return r?.id && SHA_RE.test(r.id) ? r.id : null;
+  },
+  async resolveNamed(repo, kind, name) {
+    const r = await getJson<{ commit?: { id?: string } }>(`https://gitlab.com/api/v4/projects/${enc(repoName("gitlab.com", repo))}/repository/${kind === "tags" ? "tags" : "branches"}/${enc(name)}`);
+    return r?.commit?.id && SHA_RE.test(r.commit.id) ? r.commit.id : null;
+  },
+  async onBranch(repo, sha, branch) {
+    const r = await getJson<{ id?: string }>(`https://gitlab.com/api/v4/projects/${enc(repoName("gitlab.com", repo))}/repository/merge_base?refs[]=${commitSha(sha)}&refs[]=${enc(branch)}`);
+    return r?.id === sha;
   },
   async archive(repo, sha) {
     const b = await get(`https://gitlab.com/api/v4/projects/${enc(repoName("gitlab.com", repo))}/repository/archive.zip?sha=${commitSha(sha)}`, { maxBytes: MAX_ARCHIVE_BYTES, timeoutMs: 120_000 });
@@ -133,6 +154,17 @@ const codeberg: Source = {
     if (/^[0-9a-f]{7,40}$/.test(ref) && !sha.startsWith(ref)) return null;
     return sha;
   },
+  async resolveNamed(repo, kind, name) {
+    const r = await getJson<{ commit?: { id?: string; sha?: string } }>(`https://codeberg.org/api/v1/repos/${repoName("codeberg.org", repo)}/${kind === "tags" ? "tags" : "branches"}/${encPath(repoPath(name))}`);
+    // A tag names its commit `sha`, a branch `id`.
+    const sha = kind === "tags" ? r?.commit?.sha : r?.commit?.id;
+    return sha && SHA_RE.test(sha) ? sha : null;
+  },
+  async onBranch(repo, sha, branch) {
+    // Commits the SHA has that the branch doesn't; none means it is part of it.
+    const r = await getJson<{ total_commits?: number }>(`https://codeberg.org/api/v1/repos/${repoName("codeberg.org", repo)}/compare/${enc(branch)}...${commitSha(sha)}`, { maxBytes: MAX_COMPARE_BYTES });
+    return r?.total_commits === 0;
+  },
   async archive(repo, sha) {
     const b = await get(`https://codeberg.org/api/v1/repos/${repoName("codeberg.org", repo)}/archive/${commitSha(sha)}.zip`, { maxBytes: MAX_ARCHIVE_BYTES, timeoutMs: 120_000 });
     if (!b) throw new SourceError(`No archive for ${repo}@${sha}`);
@@ -148,6 +180,25 @@ const codeberg: Source = {
   repoUrl: (repo) => `https://codeberg.org/${repo}`,
   commitUrl: (repo, sha) => `https://codeberg.org/${repo}/commit/${sha}`,
 };
+
+/** What git allows as a tag or branch name (git check-ref-format). */
+const BAD_REF_NAME = /[\x00-\x20\x7f~^:?*[\\]|\.\.|@\{|\/\/|^[-/.]|[/.]$|\/\.|\.lock(\/|$)/;
+
+/**
+ * The commit of one of the repository's tags or branches, given by name or as
+ * refs/tags/... or refs/heads/..., or of a commit on its default branch.
+ * Null for anything else.
+ */
+export async function resolveOwnRef(src: Source, repo: string, ref: string, defaultBranch: string): Promise<string | null> {
+  const full = /^refs\/(tags|heads)\/(.+)$/.exec(ref);
+  const name = full ? full[2] : ref;
+  if (BAD_REF_NAME.test(name) || (!full && ref.startsWith("refs/"))) return null;
+  if (full) return src.resolveNamed(repo, full[1] as "tags" | "heads", name);
+  const named = (await src.resolveNamed(repo, "tags", name)) ?? (await src.resolveNamed(repo, "heads", name));
+  if (named || !/^[0-9a-f]{7,40}$/.test(name)) return named;
+  const sha = await src.resolveRef(repo, name);
+  return sha?.startsWith(name) && (await src.onBranch(repo, sha, defaultBranch)) ? sha : null;
+}
 
 const SOURCES: Record<SourceHost, Source> = { "github.com": github, "gitlab.com": gitlab, "codeberg.org": codeberg };
 

@@ -113,7 +113,7 @@ publish:
       -d "{ \"slug\": \"my-plugin\", \"ref\": \"$CI_COMMIT_TAG\" }"
 ```
 
-A token can only submit from the repository and folder set on the extension; it can't point the extension elsewhere.
+A token can only submit from the repository and folder set on the extension; it can't point the extension elsewhere. Send the name of a tag or branch of that repository as `ref` (GitLab CI: `$CI_COMMIT_TAG`, GitHub Actions: `github.ref_name`). A commit works too when it is on the default branch. A dry run takes any commit.
 
 ## Before you submit
 
