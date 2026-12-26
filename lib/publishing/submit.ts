@@ -8,6 +8,7 @@ import { extensionMembers, extensions, extensionVersions, OPEN_STATUSES, submiss
 import { validateManifest } from "@/lib/manifest";
 import { source, SourceError } from "@/lib/sources";
 import { assertActorAllowed } from "@/lib/auth/guard";
+import { isBulwarkOrg } from "@/lib/orgs";
 import { HttpError } from "@/lib/auth/session";
 import { hit, LIMITS, MAX_QUEUED, type Limit } from "@/lib/ratelimit";
 import { audit, type Actor } from "@/lib/audit";
@@ -101,7 +102,7 @@ export async function createSubmission(req: SubmitRequest): Promise<SubmitResult
 
   const limits: Limit[] = req.dryRun
     ? [LIMITS.dryRunPerAuthor(req.authorId), LIMITS.dryRunPerRepo(`${req.host}/${req.repo}`)]
-    : [LIMITS.publishPerExtension(ext.id), LIMITS.publishPerAuthor(req.authorId)];
+    : [LIMITS.publishPerExtension(ext.id), isBulwarkOrg(ext.authorId) ? LIMITS.publishBulwark(ext.authorId) : LIMITS.publishPerAuthor(req.authorId)];
   hit(limits);
   const queued = db.select({ n: sql<number>`count(*)` }).from(submissions).where(eq(submissions.status, "queued")).get()!.n;
   if (queued >= MAX_QUEUED) throw new HttpError(429, "The build queue is full; try again in a few minutes", "queue_full");

@@ -114,6 +114,18 @@ beforeEach(() => {
 });
 
 describe("from a new plugin to a published version", () => {
+  it("may submit more than 30 official plugins a day; other extensions may not", async () => {
+    const day = Math.floor(Date.now() / 1000 / 86400) * 86400;
+    const used = (id: string, count: number) => db.insert(schema.rateLimits).values({ key: `publish-author:${id}`, windowStart: day, count }).run();
+    for (const id of [ORG, "linus", "pal"]) used(id, 30);
+    await submitted("busy-day");
+    await expect(submittedBy("pal", "pal-busy-day")).rejects.toMatchObject({ status: 429 });
+    await expect(submittedBy("linus", "own-busy-day")).rejects.toMatchObject({ status: 429 });
+    db.delete(schema.rateLimits).run();
+    used(ORG, 200);
+    await expect(submitted("busier-day")).rejects.toThrow();
+  });
+
   it("reserves, shows, approves and publishes, all on record as an agent", async () => {
     const s = await submitted("flights-test");
     const ext = db.select().from(schema.extensions).where(eq(schema.extensions.slug, "flights-test")).get()!;
