@@ -67,37 +67,61 @@ function isOfficialWorkflow(claims: GithubClaims): boolean {
     && claims.runner_environment === "github-hosted";
 }
 
-async function authenticateAgent(request: Request): Promise<Agent> {
+/**
+ * The grant with its organization and giver, and why it is worth nothing
+ * (null while it holds). It is worth what the person who gave it may do today.
+ */
+export function grantState() {
+  const row = db.select().from(agentGrants).where(eq(agentGrants.id, GRANT_ID)).get();
+  if (!row) return null;
+  const org = db.select().from(authors).where(and(eq(authors.id, row.orgId), eq(authors.kind, "org"))).get();
+  const giver = db.select().from(authors).where(eq(authors.id, row.createdBy)).get();
+  const problem = row.revokedAt ? "grant_revoked" as const
+    : row.expiresAt.getTime() <= Date.now() ? "grant_expired" as const
+    : !org || !giver || isBanned(giver) || giver.role !== "super_admin" || orgRole(giver.id, org.id) !== "owner" ? "grant_void" as const
+    : null;
+  return { grant: row, org, giver, problem };
+}
+
+const PROBLEMS = {
+  grant_revoked: "The right of agents to publish was revoked",
+  grant_expired: "The right of agents to publish has run out; a super admin can allow it again under /admin/tokens",
+  grant_void: "The person who allowed agents is no longer a super admin who owns the organization",
+};
+
+const runUrl = (claims: GithubClaims) => `https://github.com/${claims.repository}/actions/runs/${claims.run_id}`;
+
+/** The claims of a token of the Official extensions workflow. Uses the token up. */
+async function workflowClaims(request: Request): Promise<GithubClaims> {
   const credential = bearer(request);
   if (!credential || !looksLikeJwt(credential)) throw new HttpError(401, "Send the GitHub OIDC token of the Official extensions workflow", "unauthorized");
   const claims = await verifyGithubToken(credential);
   if (!isOfficialWorkflow(claims)) throw new HttpError(403, "Only the Official extensions workflow on main, started by hand, can do this", "wrong_workflow");
-  const grant = db.select().from(agentGrants).where(eq(agentGrants.id, GRANT_ID)).get();
-  if (!grant) throw new HttpError(403, "Agents have no right to publish here", "no_grant");
-  if (grant.revokedAt) throw new HttpError(403, "The right of agents to publish was revoked", "grant_revoked");
-  if (grant.expiresAt.getTime() <= Date.now()) throw new HttpError(403, "The right of agents to publish has run out; a super admin can allow it again under /admin/tokens", "grant_expired");
-  const org = db.select().from(authors).where(and(eq(authors.id, grant.orgId), eq(authors.kind, "org"))).get();
-  if (!org || String(org.githubId) !== claims.repository_owner_id) throw new HttpError(403, "The workflow's repository doesn't belong to the organization", "wrong_workflow");
-  // The grant is worth what the person who gave it may do today, and only they start the workflow.
-  const giver = db.select().from(authors).where(eq(authors.id, grant.createdBy)).get();
-  if (!giver || isBanned(giver) || giver.role !== "super_admin" || orgRole(giver.id, org.id) !== "owner") {
-    throw new HttpError(403, "The person who allowed agents is no longer a super admin who owns the organization", "grant_void");
-  }
-  if (claims.actor_id !== String(giver.githubId)) throw new HttpError(403, "The workflow was started by another GitHub account than the one that allowed agents", "wrong_actor");
   consumeJti(claims);
-  await db.update(agentGrants).set({ lastUsedAt: new Date() }).where(eq(agentGrants.id, grant.id));
-  return { org, reviewerId: giver.id, actor: { kind: "agent", id: grant.id }, run: `https://github.com/${claims.repository}/actions/runs/${claims.run_id}` };
+  return claims;
 }
 
-/** Signs the workflow in, runs the action, and logs an action that was refused. */
+/** The agent this run is, if the grant holds and its giver started the run. */
+async function agentOf(claims: GithubClaims): Promise<Agent> {
+  const state = grantState();
+  if (!state) throw new HttpError(403, "Agents have no right to publish here", "no_grant");
+  const { grant, org, giver, problem } = state;
+  if (problem || !org || !giver) throw new HttpError(403, PROBLEMS[problem ?? "grant_void"], problem ?? "grant_void");
+  if (String(org.githubId) !== claims.repository_owner_id) throw new HttpError(403, "The workflow's repository doesn't belong to the organization", "wrong_workflow");
+  if (claims.actor_id !== String(giver.githubId)) throw new HttpError(403, "The workflow was started by another GitHub account than the one that allowed agents", "wrong_actor");
+  await db.update(agentGrants).set({ lastUsedAt: new Date() }).where(eq(agentGrants.id, grant.id));
+  return { org, reviewerId: giver.id, actor: { kind: "agent", id: grant.id }, run: runUrl(claims) };
+}
+
+/** Signs the workflow in, runs the action, and logs whatever is refused to a run of the workflow. */
 const asAgent = (name: string, action: (agent: Agent, ctx: Ctx) => Promise<Response>) => async (ctx: Ctx): Promise<Response> => {
   if (ctx.request.method === "GET") hit([LIMITS.writesPerIp(ctx.ipHash)]);
-  const agent = await authenticateAgent(ctx.request);
+  const claims = await workflowClaims(ctx.request);
   try {
-    return await action(agent, ctx);
+    return await action(await agentOf(claims), ctx);
   } catch (err) {
     const code = err instanceof HttpError ? err.code : err instanceof Forbidden ? "forbidden" : "internal";
-    await audit(agent.actor, "agent.refused", null, { action: name, ...ctx.params, code, run: agent.run }, ctx.request);
+    await audit({ kind: "agent", id: GRANT_ID }, "agent.refused", null, { action: name, ...ctx.params, code, run: runUrl(claims), startedBy: claims.actor }, ctx.request);
     throw err;
   }
 };

@@ -79,7 +79,7 @@ export async function seedAdminData(): Promise<void> {
   await db.insert(schema.apiTokens).values({
     id: crypto.randomUUID(), authorId: "victim", name: MARK.token, prefix: "bwx_fake0001", secretHash: "0".repeat(64), scopes: ["read"], expiresAt: new Date(Date.now() + 86_400_000),
   });
-  // Agents allowed by an account only the account and token pages name.
+  // A grant whose giver only the account and token pages name.
   await db.insert(schema.agentGrants).values({ id: "official-extensions", orgId: "victim", createdBy: "ghost", createdAt: new Date(), expiresAt: new Date(Date.now() + 86_400_000) });
   await db.insert(schema.auditLog).values({ at: new Date(), actorKind: "admin", actorId: "boss", action: MARK.audit, targetKind: "extension", targetId: listed.id });
 }

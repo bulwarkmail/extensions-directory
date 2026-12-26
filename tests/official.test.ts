@@ -25,7 +25,7 @@ const { v2Routes } = await import("@/lib/api/v2");
 const { POST: PUBLISH } = await import("@/app/api/v2/publish/route");
 const { createSubmission } = await import("@/lib/publishing/submit");
 const { runOnce } = await import("@/lib/worker");
-const { GRANT_ID, PLUGINS, WORKFLOW } = await import("@/lib/official");
+const { GRANT_ID, grantState, PLUGINS, WORKFLOW } = await import("@/lib/official");
 
 const ORG = "e1a8f4a1-9b4e-4568-afb7-d7e1cdf6afa4";
 const RUN = "https://github.com/bulwarkmail/extensions-directory/actions/runs/777";
@@ -170,7 +170,8 @@ describe("who may use it", () => {
   });
 
   it.each([["another person", "7002"], ["nobody named", undefined]])("refuses a run started by %s", async (_name, actor_id) => {
-    expect(await attempt(await agentToken({ actor_id }))).toEqual([403, "wrong_actor"]);
+    expect(await attempt(await agentToken({ actor_id, actor: "someone" }))).toEqual([403, "wrong_actor"]);
+    expect(lastAudit("agent.refused")).toMatchObject({ actorKind: "agent", details: { action: "show", code: "wrong_actor", run: RUN, startedBy: "someone" } });
   });
 
   it("refuses the publish workflow's token, an API token and a signed-in super admin without a token", async () => {
@@ -196,7 +197,13 @@ describe("who may use it", () => {
 });
 
 describe("the grant", () => {
-  const code = async () => (await call("GET", "/submissions/nothing")).code;
+  /** What a run is told; the audit log and the admin page say the same. */
+  const code = async () => {
+    const told = (await call("GET", "/submissions/nothing")).code;
+    expect(lastAudit("agent.refused")).toMatchObject({ details: { code: told, run: RUN } });
+    expect(grantState()!.problem ?? "not_found").toBe(told);
+    return told;
+  };
 
   it("ends when it runs out", async () => {
     setGrant({ expiresAt: new Date(Date.now() - 1000) });
