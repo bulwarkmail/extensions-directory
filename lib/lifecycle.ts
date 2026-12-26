@@ -16,6 +16,7 @@ import { refreshLatest } from "./release-caches";
 import { isValid } from "./semver";
 import { revokeToken } from "./auth/tokens";
 import { source } from "./sources";
+import { accountsByLogin } from "./orgs";
 
 type Ext = typeof extensions.$inferSelect;
 
@@ -173,11 +174,11 @@ export async function decideTextChange(id: string, approve: boolean, reviewerId:
 // ── members ──────────────────────────────────────────────────────────────────
 
 export async function addMember(ext: Ext, githubLogin: string, role: "owner" | "maintainer", actor: Actor, request?: Request) {
-  const a = db.select().from(authors).where(and(eq(authors.githubLogin, githubLogin), eq(authors.kind, "user"))).get();
+  const [a] = accountsByLogin(githubLogin);
   if (!a) throw new HttpError(404, `${githubLogin} has not signed in to the directory yet`, "not_found");
   await db.insert(extensionMembers).values({ extensionId: ext.id, authorId: a.id, role, addedBy: actor.id ?? null })
     .onConflictDoUpdate({ target: [extensionMembers.extensionId, extensionMembers.authorId], set: { role } });
-  await audit(actor, "member.add", { kind: "extension", id: ext.id }, { slug: ext.slug, login: githubLogin, role }, request);
+  await audit(actor, "member.add", { kind: "extension", id: ext.id }, { slug: ext.slug, login: a.githubLogin, role }, request);
 }
 
 export async function removeMember(ext: Ext, authorId: string, actor: Actor, request?: Request) {
@@ -199,9 +200,7 @@ export async function removeMember(ext: Ext, authorId: string, actor: Actor, req
  * who receives it becomes an owner member.
  */
 export async function transferExtension(ext: Ext, login: string, actor: Actor, request?: Request) {
-  const to = db.select().from(authors).where(eq(authors.githubLogin, login)).all();
-  // Logins aren't unique across renames; prefer an organization, then the newest account.
-  const target = to.find((a) => a.kind === "org") ?? to.sort((a, b) => (b.updatedAt?.getTime() ?? 0) - (a.updatedAt?.getTime() ?? 0))[0];
+  const [target] = accountsByLogin(login, { orgs: true });
   if (!target) throw new HttpError(404, `${login} has not signed in to the directory yet`, "not_found");
   if (target.bannedAt || target.banned) throw new HttpError(409, `${login} is banned`, "conflict");
   if (target.id === ext.authorId) throw new HttpError(409, `${login} already owns ${ext.slug}`, "conflict");

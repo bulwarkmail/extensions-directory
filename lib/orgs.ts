@@ -1,7 +1,7 @@
 // Organization authors: a GitHub organization that owns extensions. It never
 // signs in; its members manage everything it owns (lib/auth/guard.ts,
 // memberRole). Only staff create organizations (by migration for now).
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "./db/client";
 import { authors, extensionMembers, extensions, orgMembers, type OrgRole } from "./db/schema";
 import { HttpError, hasRole, type SessionUser } from "./auth/session";
@@ -44,14 +44,32 @@ export function assertOrgManager(user: SessionUser, org: Author): void {
   if (!hasRole(user.role, "admin") && orgRole(user.id, org.id) !== "owner") throw new HttpError(403, "Only an owner of the organization can do this", "forbidden");
 }
 
+/**
+ * The accounts a GitHub login, or "#<GitHub number>", stands for. GitHub logins
+ * ignore capitals and can be renamed, so two accounts here can carry one; then
+ * only the number says which. An organization of that name answers alone where
+ * one is wanted.
+ */
+export function accountsByLogin(login: string, { orgs = false } = {}): Author[] {
+  const number = /^#(\d{1,15})$/.exec(login);
+  const found = db.select().from(authors).where(number ? eq(authors.githubId, Number(number[1])) : sql`lower(${authors.githubLogin}) = ${login.toLowerCase()}`).all();
+  const org = orgs ? found.find((a) => a.kind === "org") : undefined;
+  if (org) return [org];
+  const users = found.filter((a) => a.kind === "user");
+  if (users.length > 1) {
+    throw new HttpError(409, `More than one account has signed in as ${login}. Enter the GitHub number of the one you mean, as #<number>; api.github.com/users/${login} shows it.`, "ambiguous_login");
+  }
+  return users;
+}
+
 export async function addOrgMember(org: Author, login: string, role: OrgRole, actor: Actor, request?: Request) {
   if (role !== "owner" && role !== "member") throw new HttpError(400, "role must be owner or member", "bad_request");
-  const a = db.select().from(authors).where(and(eq(authors.githubLogin, login), eq(authors.kind, "user"))).get();
+  const [a] = accountsByLogin(login);
   if (!a) throw new HttpError(404, `${login} has not signed in to the directory yet`, "not_found");
   if (isBanned(a)) throw new HttpError(409, `${login} is banned`, "conflict");
   await db.insert(orgMembers).values({ orgId: org.id, authorId: a.id, role, addedBy: actor.id ?? null })
     .onConflictDoUpdate({ target: [orgMembers.orgId, orgMembers.authorId], set: { role } });
-  await audit(actor, "org.member.add", { kind: "author", id: org.id }, { org: org.githubLogin, login, role }, request);
+  await audit(actor, "org.member.add", { kind: "author", id: org.id }, { org: org.githubLogin, login: a.githubLogin, role }, request);
 }
 
 export async function removeOrgMember(org: Author, authorId: string, actor: Actor, request?: Request) {
