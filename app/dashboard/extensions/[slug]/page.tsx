@@ -149,9 +149,15 @@ jobs:
                     <td>{v.sourceCommit && v.sourceRepo ? <a className="bw-link" href={source(v.sourceHost ?? "github.com").commitUrl(v.sourceRepo, v.sourceCommit)} target="_blank" rel="noopener noreferrer"><code className="bw-icode">{v.sourceCommit.slice(0, 7)}</code></a> : <span className="bw-muted">{v.sourceRef ?? "unknown"}</span>} via {via(v.submittedVia)}</td>
                     <td>
                       <div className="dx-rowact">
-                        {v.yankedAt
+                        {v.yankedAt && v.yankedByStaff ? <span className="bw-muted">Withdrawn by staff{v.yankReason ? `: ${v.yankReason}` : ""}</span> : null}
+                        {v.yankedAt && v.yankedByStaff && !staff
+                          ? <a className="bw-link" href="https://discord.com/invite/tYCujymGrT" target="_blank" rel="noopener noreferrer">Ask on Discord to restore it</a>
+                          : v.yankedAt
                           ? <ActionButton path={`${base}/versions/${encodeURIComponent(v.version)}/unyank`} label="Restore" ghost small />
                           : <ActionButton path={`${base}/versions/${encodeURIComponent(v.version)}/yank`} label="Yank" ghost small ask="Why is this version yanked? Webmails running it are shown this." />}
+                        {staff && role && !(v.yankedAt && v.yankedByStaff)
+                          ? <ActionButton path={`${base}/versions/${encodeURIComponent(v.version)}/yank`} body={{ asStaff: true }} label="Yank as staff" ghost small ask="Why do directory staff withdraw this version? Maintainers can't restore it, and webmails running it are shown this." />
+                          : null}
                         <ActionButton method="PATCH" path={`${base}/versions/${encodeURIComponent(v.version)}`} label="Set max app version" ghost small ask="Highest Bulwark version this release works with (e.g. 2.0.0), or leave empty for none." askField="maxAppVersion" askRequired={false} />
                       </div>
                     </td>

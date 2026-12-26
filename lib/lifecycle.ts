@@ -33,17 +33,24 @@ function versionOr404(ext: Ext, version: string) {
 
 // ── versions ─────────────────────────────────────────────────────────────────
 
-export async function yankVersion(ext: Ext, version: string, reason: string, actor: Actor, request?: Request) {
+/** A withdrawal by staff stays until staff bring the version back. */
+function assertMayChangeYank(v: { yankedAt: Date | null; yankedByStaff: boolean; yankReason: string | null }, staff: boolean) {
+  if (v.yankedAt && v.yankedByStaff && !staff) throw new HttpError(403, `Directory staff withdrew this version${v.yankReason ? `: ${v.yankReason}` : ""}. Only staff can change that; ask them on Discord.`, "yanked_by_staff");
+}
+
+export async function yankVersion(ext: Ext, version: string, reason: string, actor: Actor, request?: Request, staff = actor.kind === "admin") {
   if (!reason.trim()) throw new HttpError(400, "Give a reason; webmails running this version are shown it", "bad_request");
   const v = versionOr404(ext, version);
-  await db.update(extensionVersions).set({ yankedAt: new Date(), yankedBy: actor.id ?? null, yankReason: reason.slice(0, 500) }).where(eq(extensionVersions.id, v.id));
+  assertMayChangeYank(v, staff);
+  await db.update(extensionVersions).set({ yankedAt: new Date(), yankedBy: actor.id ?? null, yankReason: reason.slice(0, 500), yankedByStaff: actor.kind === "admin" || (!!v.yankedAt && v.yankedByStaff) }).where(eq(extensionVersions.id, v.id));
   refreshLatest(db.$client, ext.id);
   await audit(actor, "version.yank", { kind: "version", id: v.id }, { slug: ext.slug, version, reason }, request);
 }
 
-export async function unyankVersion(ext: Ext, version: string, actor: Actor, request?: Request) {
+export async function unyankVersion(ext: Ext, version: string, actor: Actor, request?: Request, staff = actor.kind === "admin") {
   const v = versionOr404(ext, version);
-  await db.update(extensionVersions).set({ yankedAt: null, yankedBy: null, yankReason: null }).where(eq(extensionVersions.id, v.id));
+  assertMayChangeYank(v, staff);
+  await db.update(extensionVersions).set({ yankedAt: null, yankedBy: null, yankReason: null, yankedByStaff: false }).where(eq(extensionVersions.id, v.id));
   refreshLatest(db.$client, ext.id);
   await audit(actor, "version.unyank", { kind: "version", id: v.id }, { slug: ext.slug, version }, request);
 }

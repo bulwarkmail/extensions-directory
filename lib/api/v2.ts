@@ -445,17 +445,20 @@ const authorRoutes: Route[] = [
   {
     method: "POST", path: "/extensions/:slug/versions/:version/yank", auth: "user",
     handler: async (ctx) => {
-      const { ext, actor } = await managed(ctx);
+      const { ext, actor, staff } = await managed(ctx);
       const body = await readJson(ctx.request);
-      await yankVersion(ext, ctx.params.version, str(body.reason, "reason", { max: 500 })!, actor, ctx.request);
+      // Staff who also maintain the extension say which of the two they act as.
+      const asStaff = body.asStaff === true;
+      if (asStaff && !staff) throw new HttpError(403, "Only directory staff can do this", "forbidden");
+      await yankVersion(ext, ctx.params.version, str(body.reason, "reason", { max: 500 })!, asStaff ? actorOf(ctx, true) : actor, ctx.request, staff);
       return ok({ yanked: true });
     },
   },
   {
     method: "POST", path: "/extensions/:slug/versions/:version/unyank", auth: "user",
     handler: async (ctx) => {
-      const { ext, actor } = await managed(ctx);
-      await unyankVersion(ext, ctx.params.version, actor, ctx.request);
+      const { ext, actor, staff } = await managed(ctx);
+      await unyankVersion(ext, ctx.params.version, actor, ctx.request, staff);
       return ok({ yanked: false });
     },
   },

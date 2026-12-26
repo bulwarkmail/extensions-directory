@@ -194,6 +194,7 @@ export const extensionVersions = sqliteTable(
     yankedAt: time("yanked_at"),
     yankedBy: uuidCol("yanked_by"),
     yankReason: text("yank_reason"),
+    yankedByStaff: integer("yanked_by_staff", { mode: "boolean" }).notNull().default(false),
     submissionId: uuidCol("submission_id"),
     reviewedBy: uuidCol("reviewed_by"),
     sourceHost: text("source_host"),
