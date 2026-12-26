@@ -1199,6 +1199,7 @@ textarea.bw-input {
 }
 /* 12:5, the middle of the 16:9 banner, as the webmail's marketplace crops it. */
 .dx-card-banner {
+  position: relative;
   display: grid;
   place-items: center;
   aspect-ratio: 12 / 5;
@@ -1208,6 +1209,8 @@ textarea.bw-input {
   border-bottom: 1px solid var(--bw-rule);
 }
 .dx-card-banner > img:not(.dx-art) {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
