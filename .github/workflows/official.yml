@@ -1,0 +1,78 @@
+name: Official extensions
+
+# Reserves, shows, approves or rejects the Bulwark organization's own plugins
+# on extensions.bulwarkmail.org. Started by hand, usually through
+# `npm run directory` in bulwarkmail/plugins. The directory accepts this
+# file only: from main, by workflow_dispatch, in this environment, started by
+# the super admin who allowed it under /admin/tokens (lib/official.ts). The
+# run signs in with GitHub OIDC, so there is no secret.
+#
+# The result artifact holds result.json and, for show, the staged bundle and
+# the published version before it, unpacked. Runs here are public.
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "What to do"
+        type: choice
+        options: [show, approve, reject, reserve]
+        default: show
+      target:
+        description: "<plugin>@<version> or a submission id; for reserve, the plugin's folder"
+        type: string
+        required: true
+      sha256:
+        description: "approve, reject: SHA-256 of the bundle you reviewed"
+        type: string
+      notes:
+        description: "approve, reject: what you checked, or why not"
+        type: string
+      request:
+        description: "Marks the run so that the caller finds it again"
+        type: string
+
+run-name: "${{ inputs.action }} ${{ inputs.target }} ${{ inputs.request }}"
+
+permissions: {}
+
+jobs:
+  official:
+    name: ${{ inputs.action }} ${{ inputs.target }}
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: official-extensions
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Ask the directory
+        env:
+          ACTION: ${{ inputs.action }}
+          TARGET: ${{ inputs.target }}
+          SHA256: ${{ inputs.sha256 }}
+          NOTES: ${{ inputs.notes }}
+          DIRECTORY: https://extensions.bulwarkmail.org
+        run: node .github/scripts/official.mjs
+
+      - name: Unpack the bundles
+        if: inputs.action == 'show'
+        run: |
+          for f in result/*.zip; do
+            [ -e "$f" ] || continue
+            unzip -q "$f" -d "${f%.zip}"
+          done
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: result
+          path: result
+          if-no-files-found: ignore
+          include-hidden-files: true
+          retention-days: 7

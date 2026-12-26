@@ -41,7 +41,7 @@ export const ADMIN_ROUTES: AdminRoute[] = [
   { file: "ratings/page.tsx", url: "/admin/ratings", needs: "reviewer", marks: [MARK.rating] },
   { file: "extensions/page.tsx", url: "/admin/extensions", needs: "reviewer", marks: [MARK.queued] },
   { file: "authors/page.tsx", url: "/admin/authors", needs: "admin", marks: [MARK.account] },
-  { file: "tokens/page.tsx", url: "/admin/tokens", needs: "admin", marks: [MARK.token] },
+  { file: "tokens/page.tsx", url: "/admin/tokens", needs: "admin", marks: [MARK.token, MARK.account] },
   { file: "audit/page.tsx", url: "/admin/audit", needs: "admin", marks: [MARK.audit] },
 ];
 
@@ -79,5 +79,7 @@ export async function seedAdminData(): Promise<void> {
   await db.insert(schema.apiTokens).values({
     id: crypto.randomUUID(), authorId: "victim", name: MARK.token, prefix: "bwx_fake0001", secretHash: "0".repeat(64), scopes: ["read"], expiresAt: new Date(Date.now() + 86_400_000),
   });
+  // A grant whose giver only the account and token pages name.
+  await db.insert(schema.agentGrants).values({ id: "official-extensions", orgId: "victim", createdBy: "ghost", createdAt: new Date(), expiresAt: new Date(Date.now() + 86_400_000) });
   await db.insert(schema.auditLog).values({ at: new Date(), actorKind: "admin", actorId: "boss", action: MARK.audit, targetKind: "extension", targetId: listed.id });
 }

@@ -38,7 +38,7 @@ export function submissionView(s: Submission, opts: { full?: boolean } = {}) {
       scan: scan ? { findings: scan.findings ?? [], fileCount: scan.fileCount ?? null } : null,
     },
     bundle: s.artifactSha256 ? { sha256: s.artifactSha256, size: s.artifactSize, builtWith: s.buildSource, image: s.builderImage } : null,
-    review: decided ? { notes: s.reviewNotes, at: s.reviewedAt } : null,
+    review: decided ? { notes: s.reviewNotes, at: s.reviewedAt, agentRun: s.reviewRun } : null,
     ...(opts.full ? { buildLog: s.buildLog, releaseNotes: s.releaseNotes, releaseNotesSource: s.releaseNotesSource, diff: s.diffSummary, media: s.media } : {}),
     ...submissionUrls(s.id),
   };

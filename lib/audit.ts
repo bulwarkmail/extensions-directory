@@ -5,11 +5,11 @@ import { ownSecret } from "./auth/secrets";
 import { db } from "./db/client";
 import { auditLog } from "./db/schema";
 
-export type ActorKind = "admin" | "author" | "token" | "oidc" | "system" | "anonymous";
+export type ActorKind = "admin" | "author" | "token" | "oidc" | "agent" | "system" | "anonymous";
 
 export interface Actor {
   kind: ActorKind;
-  /** Author id, token id, or the repository for OIDC. */
+  /** Author id, token id, the repository for OIDC, or the grant for an agent. */
   id?: string | null;
 }
 

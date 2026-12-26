@@ -17,6 +17,7 @@ import { downloadsByDay } from "./downloads";
 import type { SessionUser } from "./auth/session";
 import { hasRole } from "./auth/session";
 import { requireStaff } from "./auth/staff";
+import { grantState } from "./official";
 
 export function myExtensions(userId: string) {
   const rows = extensionsManagedBy(userId);
@@ -149,6 +150,13 @@ export async function allAdvisories() {
 export async function allTokens() {
   await requireStaff("admin");
   return db.select({ t: apiTokens, login: authors.githubLogin }).from(apiTokens).innerJoin(authors, eq(authors.id, apiTokens.authorId)).orderBy(desc(apiTokens.createdAt)).limit(500).all();
+}
+
+/** The right of agents to publish official plugins, for the tokens page. */
+export async function agentGrant() {
+  await requireStaff("admin");
+  const state = grantState();
+  return state ? { ...state.grant, login: state.giver?.githubLogin, problem: state.problem } : null;
 }
 
 export async function auditEntries(opts: { action?: string; target?: string; page: number }) {
