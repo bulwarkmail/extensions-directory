@@ -31,6 +31,8 @@ export const LIMITS = {
   publishPerAuthor: (id: string): Limit => ({ key: `publish-author:${id}`, max: 30, windowSec: 86400 }),
   dryRunPerAuthor: (id: string): Limit => ({ key: `dryrun-author:${id}`, max: 30, windowSec: 86400 }),
   dryRunPerRepo: (repo: string): Limit => ({ key: `dryrun-repo:${repo}`, max: 5, windowSec: 3600 }),
+  agentReservations: { key: "agent-reserve", max: 10, windowSec: 86400 } as Limit,
+  agentDecisions: { key: "agent-decide", max: 60, windowSec: 86400 } as Limit,
   writesPerIp: (ipHash: string): Limit => ({ key: `write-ip:${ipHash}`, max: 60, windowSec: 60 }),
   reportsPerIp: (ipHash: string): Limit => ({ key: `report-ip:${ipHash}`, max: 5, windowSec: 86400 }),
   pollPerSubmission: (id: string): Limit => ({ key: `poll:${id}`, max: 120, windowSec: 3600 }),

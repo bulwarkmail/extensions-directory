@@ -282,6 +282,7 @@ const READERS: { name: string; args: unknown[]; needs: "reviewer" | "admin"; mar
   { name: "allExtensions", args: [], needs: "reviewer", marks: [MARK.queued] },
   { name: "allAuthors", args: [undefined], needs: "admin", marks: [MARK.account] },
   { name: "allTokens", args: [], needs: "admin", marks: [MARK.token] },
+  { name: "agentGrant", args: [], needs: "admin", marks: [MARK.account] },
   { name: "auditEntries", args: [{ page: 1 }], needs: "admin", marks: [MARK.audit] },
   { name: "submissionForReview", args: [SUB_ID], needs: "reviewer", marks: [MARK.manifest, MARK.buildLog] },
 ];

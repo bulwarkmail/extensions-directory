@@ -33,6 +33,7 @@ export interface GithubClaims {
   run_id: string;
   run_attempt: string;
   actor: string;
+  actor_id?: string;
   event_name: string;
   runner_environment?: string;
 }

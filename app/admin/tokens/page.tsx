@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { staffPage } from "@/lib/auth/staff";
-import { allTokens } from "@/lib/dashboard";
+import { agentGrant, allTokens } from "@/lib/dashboard";
 import { formatDate, timeAgo } from "@/lib/utils";
 import { Status } from "@/components/status";
 import { ActionButton } from "@/components/client/action";
@@ -8,7 +8,8 @@ import { ActionButton } from "@/components/client/action";
 export const metadata: Metadata = { title: "API tokens" };
 
 export default async function AdminTokens() {
-  await staffPage("admin");
+  const user = await staffPage("admin");
+  const agents = await agentGrant();
   const rows = await allTokens();
   return (
     <div>
@@ -29,6 +30,15 @@ export default async function AdminTokens() {
             ))}
           </tbody>
         </table>
+      </div>
+      <h2 className="dx-h2">Agents</h2>
+      <p>Agents can reserve, review and approve the Bulwark organization&apos;s own plugins from the Official extensions workflow on GitHub.</p>
+      <p>
+        {agents?.active ? `Allowed by @${agents.login} until ${formatDate(agents.expiresAt)}, last used ${agents.lastUsedAt ? timeAgo(agents.lastUsedAt) : "never"}.` : agents?.revokedAt ? "Revoked." : agents ? "Expired." : "Not allowed."}
+      </p>
+      <div className="bw-btns">
+        {agents?.active ? <ActionButton path="/admin/agents/revoke" label="Revoke" ghost small confirm="Stop agents from publishing official plugins?" /> : null}
+        {user.role === "super_admin" ? <ActionButton path="/admin/agents/allow" label="Allow for 180 days" ghost small confirm="Let agents publish official plugins for 180 days?" /> : null}
       </div>
     </div>
   );

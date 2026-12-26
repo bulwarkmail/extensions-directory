@@ -22,6 +22,7 @@ import { createSubmission, reserveExtension } from "@/lib/publishing/submit";
 import { submissionView } from "@/lib/publishing/view";
 import { approveSubmission, decideTextChangeAsReviewer, rebuildSubmission, rejectSubmission, withdrawSubmission } from "@/lib/review";
 import { bundleResponse, servable } from "@/lib/bundle-response";
+import { allowAgents, officialRoutes, revokeAgents } from "@/lib/official";
 import { downloadsByDay } from "@/lib/downloads";
 import { changelogsBetween, extensionSummary, fileUrl, versionBrief, versionFull, authorView } from "@/lib/api/views";
 import { noteFlags } from "@/lib/changelog";
@@ -768,6 +769,18 @@ const adminRoutes: Route[] = [
     },
   },
   {
+    // Give agents the right to publish the Bulwark organization's plugins (again), or take it away.
+    method: "POST", path: "/admin/agents/allow", auth: "super_admin",
+    handler: async (ctx) => ok(await allowAgents(ctx.user, ctx.request)),
+  },
+  {
+    method: "POST", path: "/admin/agents/revoke", auth: "admin",
+    handler: async (ctx) => {
+      await revokeAgents(actorOf(ctx, true), ctx.request);
+      return ok({ revoked: true });
+    },
+  },
+  {
     method: "GET", path: "/admin/reports", auth: "reviewer",
     handler: async ({ query }) => ok(db.select({ r: reports, slug: extensions.slug }).from(reports).innerJoin(extensions, eq(extensions.id, reports.extensionId))
       .where(query.get("status") === "all" ? undefined : eq(reports.status, (query.get("status") ?? "open") as "open")).orderBy(desc(reports.createdAt)).limit(300).all()
@@ -854,4 +867,4 @@ function isText(name: string, data: Uint8Array): boolean {
 
 const isHighSurrogate = (code: number) => code >= 0xd800 && code <= 0xdbff;
 
-export const v2Routes: Route[] = [...publicRoutes, ...authorRoutes, ...adminRoutes];
+export const v2Routes: Route[] = [...publicRoutes, ...authorRoutes, ...adminRoutes, ...officialRoutes];

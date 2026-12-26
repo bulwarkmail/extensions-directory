@@ -73,6 +73,7 @@ export function SubmissionDetails({ s }: { s: Submission }) {
           {claims?.run_id && claims.repository ? <> (<a className="bw-link" href={`https://github.com/${claims.repository}/actions/runs/${claims.run_id}`} target="_blank" rel="noopener noreferrer">workflow run {claims.run_id}</a>, {claims.workflow_ref?.split("@")[0].split("/").slice(2).join("/")}{claims.environment ? `, environment ${claims.environment}` : ""})</> : null}
         </dd>
         {s.artifactSha256 ? <><dt>Bundle</dt><dd>{formatBytes(s.artifactSize ?? 0)}, SHA-256 <code className="bw-icode">{s.artifactSha256.slice(0, 16)}…</code>, {s.buildSource === "sandbox-build" ? `built by the directory${s.builderImage ? ` (${s.builderImage})` : ""}` : "plain files, no build step"}</dd></> : null}
+        {s.reviewRun ? <><dt>Reviewed by</dt><dd>an agent (<a className="bw-link" href={s.reviewRun} target="_blank" rel="noopener noreferrer">workflow run {s.reviewRun.split("/").pop()}</a>)</dd></> : null}
         {s.reviewNotes && (s.status === "approved" || s.status === "rejected") ? <><dt>Reviewer notes</dt><dd style={{ whiteSpace: "pre-wrap" }}>{s.reviewNotes}</dd></> : null}
       </dl>
 

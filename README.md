@@ -94,6 +94,25 @@ built into the page.
 After changing `deploy/extdir-deploy.sh`, copy it to `/usr/local/bin/extdir-deploy` on the server by
 hand; the workflow does not update the script that receives it.
 
+## Agents and official plugins
+
+Agents can publish the Bulwark organization's own plugins without a browser: reserve a new one, look
+through a submission, and approve or reject it. They start the workflow
+[`official.yml`](.github/workflows/official.yml), usually with `npm run directory` in
+[bulwarkmail/plugins](https://github.com/bulwarkmail/plugins#releasing). It signs in with GitHub OIDC, so
+the only thing needed is a GitHub CLI signed in as the person who allowed it. The rules are in
+[`lib/official.ts`](lib/official.ts):
+
+- only this workflow file, from `main`, started by hand by that person, in the environment
+  `official-extensions`;
+- only extensions the organization owns, and only versions its own publish workflow submitted;
+- only a submission that passed the build and the checks, named by the SHA-256 of the reviewed bundle;
+- the right runs for 180 days and ends early when an admin revokes it or its giver stops being a super
+  admin who owns the organization.
+
+A super admin allows it again, and any admin revokes it, under `/admin/tokens`. Every use is in the audit
+log as `agent`, with a link to the workflow run. The runs and their results are public.
+
 ## Sign-in
 
 People sign in with their Bulwark account: OpenID Connect (authorization code with PKCE) against

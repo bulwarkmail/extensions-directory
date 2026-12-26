@@ -345,6 +345,8 @@ export const submissions = sqliteTable(
     claimedAt: time("claimed_at"),
     finishedAt: time("finished_at"),
     reviewedBy: uuidCol("reviewed_by"),
+    // The workflow run an agent decided from, for reviewedBy (lib/official.ts); null when a person decided.
+    reviewRun: text("review_run"),
     pollTokenHash: text("poll_token_hash"),
     pollTokenExpiresAt: time("poll_token_expires_at"),
   },
@@ -415,6 +417,19 @@ export const apiTokenExtensions = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.tokenId, t.extensionId] })]
 );
+
+// The right of agents to publish an organization's own plugins (lib/official.ts).
+export const agentGrants = sqliteTable("agent_grants", {
+  id: text("id").primaryKey(),
+  orgId: uuidCol("org_id").notNull().references(() => authors.id),
+  // The super admin who gave it; the agent can do nothing this account couldn't.
+  createdBy: uuidCol("created_by").notNull().references(() => authors.id),
+  createdAt: time("created_at").notNull(),
+  expiresAt: time("expires_at").notNull(),
+  lastUsedAt: time("last_used_at"),
+  revokedAt: time("revoked_at"),
+  revokedBy: uuidCol("revoked_by"),
+});
 
 export const signingKeys = sqliteTable("signing_keys", {
   keyId: text("key_id").primaryKey(),
@@ -515,7 +530,7 @@ export const auditLog = sqliteTable(
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
     at: timestamp("at"),
-    actorKind: text("actor_kind", { enum: ["admin", "author", "token", "oidc", "system", "anonymous"] }).notNull(),
+    actorKind: text("actor_kind", { enum: ["admin", "author", "token", "oidc", "agent", "system", "anonymous"] }).notNull(),
     actorId: text("actor_id"),
     action: text("action").notNull(),
     targetKind: text("target_kind"),

@@ -6,7 +6,7 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "./db/client";
 import {
-  advisories, apiTokens, auditLog, authors, extensionMembers, extensions, publishers, ratings, reports, submissions,
+  advisories, agentGrants, apiTokens, auditLog, authors, extensionMembers, extensions, publishers, ratings, reports, submissions,
   textChanges, webhooks, OPEN_STATUSES,
 } from "./db/schema";
 import { releasesOf } from "./catalog";
@@ -17,6 +17,7 @@ import { downloadsByDay } from "./downloads";
 import type { SessionUser } from "./auth/session";
 import { hasRole } from "./auth/session";
 import { requireStaff } from "./auth/staff";
+import { GRANT_ID } from "./official";
 
 export function myExtensions(userId: string) {
   const rows = extensionsManagedBy(userId);
@@ -149,6 +150,13 @@ export async function allAdvisories() {
 export async function allTokens() {
   await requireStaff("admin");
   return db.select({ t: apiTokens, login: authors.githubLogin }).from(apiTokens).innerJoin(authors, eq(authors.id, apiTokens.authorId)).orderBy(desc(apiTokens.createdAt)).limit(500).all();
+}
+
+/** The right of agents to publish official plugins, for the tokens page. */
+export async function agentGrant() {
+  await requireStaff("admin");
+  const row = db.select({ g: agentGrants, login: authors.githubLogin }).from(agentGrants).innerJoin(authors, eq(authors.id, agentGrants.createdBy)).where(eq(agentGrants.id, GRANT_ID)).get();
+  return row ? { ...row.g, login: row.login, active: !row.g.revokedAt && row.g.expiresAt.getTime() > Date.now() } : null;
 }
 
 export async function auditEntries(opts: { action?: string; target?: string; page: number }) {
