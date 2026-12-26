@@ -18,7 +18,7 @@ import { hasRole, HttpError, type SessionUser } from "./auth/session";
 import { Forbidden, isBanned } from "./auth/guard";
 import { consumeJti, looksLikeJwt, verifyGithubToken, type GithubClaims } from "./auth/oidc";
 import { audit, type Actor } from "./audit";
-import { orgRole } from "./orgs";
+import { BULWARK_LOGIN, orgRole } from "./orgs";
 import { validateManifest } from "./manifest";
 import { grantOf } from "./webmail-compat";
 import { source } from "./sources";
@@ -34,7 +34,6 @@ import type { Ctx, Route } from "./api/router";
 
 export const GRANT_ID = "official-extensions";
 export const GRANT_DAYS = 180;
-const ORG_LOGIN = "bulwarkmail";
 
 /** The one workflow that may use the grant: this repository's, from main, started by hand. */
 export const WORKFLOW = {
@@ -260,7 +259,7 @@ export const officialRoutes: Route[] = [
 
 /** Gives agents the right for GRANT_DAYS from now, in the name of the super admin who asks. */
 export async function allowAgents(user: SessionUser, request?: Request) {
-  const org = db.select().from(authors).where(and(eq(authors.githubLogin, ORG_LOGIN), eq(authors.kind, "org"))).get();
+  const org = db.select().from(authors).where(and(eq(authors.githubLogin, BULWARK_LOGIN), eq(authors.kind, "org"))).get();
   if (!hasRole(user.role, "super_admin") || !org || orgRole(user.id, org.id) !== "owner") {
     throw new HttpError(403, "Only a super admin who owns the Bulwark organization can do this", "forbidden");
   }

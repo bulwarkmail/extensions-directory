@@ -1087,7 +1087,7 @@ bundles, the signing key, the review decision, and authors' accounts.
 | Admin account takeover | GitHub account security only today; role checked per request; audit log. Open question about requiring 2FA. |
 
 Rate limits (initial values): publish 10 per hour per extension and 30 per
-day per author; dry runs 30 per day per author and 5 per hour per
+day per author (200 for the Bulwark organization's extensions); dry runs 30 per day per author and 5 per hour per
 repository; any v2 write 60 per minute per IP; build queue capped at 50
 queued jobs (429 above). nginx keeps a coarse `limit_req` in front of
 `/api/v2/publish`.

@@ -29,6 +29,8 @@ export function hit(limits: Limit[], now = Date.now()): void {
 export const LIMITS = {
   publishPerExtension: (id: string): Limit => ({ key: `publish-ext:${id}`, max: 10, windowSec: 3600 }),
   publishPerAuthor: (id: string): Limit => ({ key: `publish-author:${id}`, max: 30, windowSec: 86400 }),
+  // The Bulwark organization releases all its plugins in one go. Counted for the organization, whoever submits.
+  publishBulwark: (orgId: string): Limit => ({ key: `publish-author:${orgId}`, max: 200, windowSec: 86400 }),
   dryRunPerAuthor: (id: string): Limit => ({ key: `dryrun-author:${id}`, max: 30, windowSec: 86400 }),
   dryRunPerRepo: (repo: string): Limit => ({ key: `dryrun-repo:${repo}`, max: 5, windowSec: 3600 }),
   agentReservations: { key: "agent-reserve", max: 10, windowSec: 86400 } as Limit,

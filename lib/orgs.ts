@@ -17,6 +17,13 @@ export function orgOr404(login: string): Author {
   return org;
 }
 
+/** The organization that owns the official extensions. */
+export const BULWARK_LOGIN = "bulwarkmail";
+
+export function isBulwarkOrg(authorId: string): boolean {
+  return !!db.select({ id: authors.id }).from(authors).where(and(eq(authors.id, authorId), eq(authors.githubLogin, BULWARK_LOGIN), eq(authors.kind, "org"))).get();
+}
+
 export function orgRole(userId: string, orgId: string): OrgRole | null {
   return db.select({ role: orgMembers.role }).from(orgMembers).where(and(eq(orgMembers.orgId, orgId), eq(orgMembers.authorId, userId))).get()?.role ?? null;
 }
