@@ -29,7 +29,7 @@ import { noteFlags } from "@/lib/changelog";
 import { compare, isValid } from "@/lib/semver";
 import { cleanSubpath, isValidRepo, parseRepoUrl, source } from "@/lib/sources";
 import { readStaged } from "@/lib/pipeline/staging";
-import { readZipFiles } from "@/lib/pipeline/diff";
+import { readZipFiles, stagedFiles } from "@/lib/pipeline/diff";
 import { getStoredFile } from "@/lib/storage";
 import { validWebhookUrl, WEBHOOK_EVENTS } from "@/lib/webhooks";
 import { hit, LIMITS } from "@/lib/ratelimit";
@@ -615,7 +615,7 @@ const adminRoutes: Route[] = [
       const s = db.select().from(submissions).where(eq(submissions.id, params.id)).get();
       if (!s) throw new HttpError(404, "Submission not found", "not_found");
       const author = db.select().from(authors).where(eq(authors.id, s.authorId)).get() ?? null;
-      const files = s.artifactPath ? [...(await readZipFiles(await readStaged(s.artifactPath))).entries()].map(([name, data]) => ({ name, size: data.length })) : [];
+      const files = await stagedFiles(s.artifactPath);
       return ok({ ...submissionView(s, { full: true }), manifest: s.manifestSnapshot, author: authorView(author), authorBanned: !!author?.bannedAt, files, reviewedBy: s.reviewedBy });
     },
   },
@@ -629,9 +629,10 @@ const adminRoutes: Route[] = [
       if (rawOffset !== null && !/^\d{1,15}$/.test(rawOffset)) throw new HttpError(400, "offset must be a whole number of characters, 0 or more", "bad_request");
       const offset = rawOffset === null ? 0 : Number(rawOffset);
       const s = db.select().from(submissions).where(eq(submissions.id, params.id)).get();
-      if (!s?.artifactPath) throw new HttpError(404, "No build", "not_found");
+      const zip = s?.artifactPath ? await readStaged(s.artifactPath).catch(() => null) : null;
+      if (!s || !zip) throw new HttpError(404, "No staged bundle: it was never built, or it was decided on", "not_found");
       const name = query.get("path") ?? "";
-      const files = await readZipFiles(await readStaged(s.artifactPath));
+      const files = await readZipFiles(zip);
       const data = files.get(name);
       if (!data) throw new HttpError(404, "No such file", "not_found");
       let previous: string | null = null;
