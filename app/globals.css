@@ -1197,6 +1197,21 @@ textarea.bw-input {
 .dx-card:hover {
   background: var(--bw-surface);
 }
+/* 12:5, the middle of the 16:9 banner, as the webmail's marketplace crops it. */
+.dx-card-banner {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 12 / 5;
+  margin: calc(-1 * var(--bw-tile-pad)) calc(-1 * var(--bw-tile-pad)) 6px;
+  overflow: hidden;
+  background: var(--bw-surface);
+  border-bottom: 1px solid var(--bw-rule);
+}
+.dx-card-banner > img:not(.dx-art) {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
 .dx-card:has(.dx-card-link:focus-visible) {
   outline: 2px solid var(--bw-focus);
   outline-offset: -2px;
