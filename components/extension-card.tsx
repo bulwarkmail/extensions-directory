@@ -12,6 +12,7 @@ export interface ExtensionCardProps {
   pluginType?: string | null;
   description: string;
   iconPath: string | null;
+  bannerPath: string | null;
   author: {
     githubLogin: string;
     displayName: string;
@@ -22,7 +23,8 @@ export interface ExtensionCardProps {
 }
 
 /**
- * A shared-edge tile: icon beside the name and author, two lines of
+ * A shared-edge tile: the author's banner across the top (without one, the
+ * icon on a plain ground), icon beside the name and author, two lines of
  * description, then a footer with the type, downloads and "Featured" and a
  * quiet Install button. The name is the tile's link and stretches over the
  * whole tile, so the tile opens on a click anywhere while Install stays a
@@ -36,6 +38,7 @@ export function ExtensionCard({
   pluginType,
   description,
   iconPath,
+  bannerPath,
   author,
   totalDownloads,
   featured,
@@ -45,6 +48,14 @@ export function ExtensionCard({
   const Heading = headingLevel === 2 ? "h2" : "h3";
   return (
     <div className="bw-tile dx-card">
+      <div className="dx-card-banner">
+        {bannerPath ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={`/api/v1/files/${bannerPath}`} alt="" loading="lazy" />
+        ) : (
+          <ExtIcon name={name} iconPath={iconPath} size="lg" />
+        )}
+      </div>
       <div className="dx-card-head">
         <ExtIcon name={name} iconPath={iconPath} />
         <div className="dx-card-name">
