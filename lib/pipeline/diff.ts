@@ -7,6 +7,7 @@
 import crypto from "crypto";
 import JSZip from "jszip";
 import { credentialTarget, grantOf } from "@/lib/webmail-compat/grants";
+import { readStaged } from "./staging";
 
 export interface DiffSummary {
   previousVersion: string | null;
@@ -45,6 +46,12 @@ export async function readZipFiles(zipBytes: Uint8Array): Promise<Map<string, Ui
   const out = new Map<string, Uint8Array>();
   for (const [name, f] of Object.entries(zip.files)) if (!f.dir) out.set(name, await f.async("uint8array"));
   return out;
+}
+
+/** Names and sizes of a submission's staged files; none once it was decided on, which clears them. */
+export async function stagedFiles(artifactPath: string | null): Promise<{ name: string; size: number }[]> {
+  const zip = artifactPath ? await readStaged(artifactPath).catch(() => null) : null;
+  return zip ? [...(await readZipFiles(zip)).entries()].map(([name, data]) => ({ name, size: data.length })) : [];
 }
 
 export function diffBundles(

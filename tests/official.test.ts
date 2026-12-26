@@ -131,6 +131,9 @@ describe("from a new plugin to a published version", () => {
     expect(lastAudit("submission.approve")).toMatchObject({ actorKind: "agent", actorId: GRANT_ID, targetId: s.id, details: { run: RUN, onBehalfOf: "linus", artifactSha256: s.artifactSha256 } });
     while (await runOnce()) { /* publish */ }
     expect(row(s.id).status).toBe("approved");
+    // Its staged files are gone then; the rest can still be read.
+    expect(await call("GET", `/submissions/${s.id}`)).toMatchObject({ status: 200, data: { status: "approved", files: [] } });
+    expect((await call("GET", `/submissions/${s.id}/bundle`)).status).toBe(404);
   });
 
   it("rejects with a reason", async () => {

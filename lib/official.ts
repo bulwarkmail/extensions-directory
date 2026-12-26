@@ -28,7 +28,7 @@ import { bearer } from "./publishing/handler";
 import { reserveExtension } from "./publishing/submit";
 import { submissionView } from "./publishing/view";
 import { approveSubmission, rejectSubmission, type AgentDecision } from "./review";
-import { readZipFiles } from "./pipeline/diff";
+import { stagedFiles } from "./pipeline/diff";
 import { readStaged } from "./pipeline/staging";
 import type { Ctx, Route } from "./api/router";
 
@@ -204,7 +204,7 @@ export const officialRoutes: Route[] = [
     method: "GET", path: "/official/submissions/:ref", auth: null,
     handler: asAgent("show", async (agent, { params, request }) => {
       const { s, e } = officialSubmission(agent, params.ref);
-      const files = s.artifactPath ? [...(await readZipFiles(await readStaged(s.artifactPath))).entries()].map(([name, data]) => ({ name, size: data.length })) : [];
+      const files = await stagedFiles(s.artifactPath);
       await audit(agent.actor, "submission.show", { kind: "submission", id: s.id }, { slug: s.slug, version: s.version, run: agent.run }, request);
       return ok({
         ...submissionView(s, { full: true }),
@@ -220,8 +220,8 @@ export const officialRoutes: Route[] = [
     method: "GET", path: "/official/submissions/:ref/bundle", auth: null,
     handler: asAgent("bundle", async (agent, { params, request }) => {
       const { s } = officialSubmission(agent, params.ref);
-      if (!s.artifactPath) throw new HttpError(404, "No build", "not_found");
-      const zip = await readStaged(s.artifactPath);
+      const zip = s.artifactPath ? await readStaged(s.artifactPath).catch(() => null) : null;
+      if (!zip) throw new HttpError(404, "No staged bundle: it was never built, or it was decided on", "not_found");
       await audit(agent.actor, "submission.bundle", { kind: "submission", id: s.id }, { slug: s.slug, version: s.version, artifactSha256: s.artifactSha256, run: agent.run }, request);
       return new Response(new Uint8Array(zip), { headers: { "Content-Type": "application/zip", "Cache-Control": "no-store" } });
     }),

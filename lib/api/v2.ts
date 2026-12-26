@@ -29,7 +29,7 @@ import { noteFlags } from "@/lib/changelog";
 import { compare, isValid } from "@/lib/semver";
 import { cleanSubpath, isValidRepo, parseRepoUrl, source } from "@/lib/sources";
 import { readStaged } from "@/lib/pipeline/staging";
-import { readZipFiles } from "@/lib/pipeline/diff";
+import { readZipFiles, stagedFiles } from "@/lib/pipeline/diff";
 import { getStoredFile } from "@/lib/storage";
 import { validWebhookUrl, WEBHOOK_EVENTS } from "@/lib/webhooks";
 import { hit, LIMITS } from "@/lib/ratelimit";
@@ -615,7 +615,7 @@ const adminRoutes: Route[] = [
       const s = db.select().from(submissions).where(eq(submissions.id, params.id)).get();
       if (!s) throw new HttpError(404, "Submission not found", "not_found");
       const author = db.select().from(authors).where(eq(authors.id, s.authorId)).get() ?? null;
-      const files = s.artifactPath ? [...(await readZipFiles(await readStaged(s.artifactPath))).entries()].map(([name, data]) => ({ name, size: data.length })) : [];
+      const files = await stagedFiles(s.artifactPath);
       return ok({ ...submissionView(s, { full: true }), manifest: s.manifestSnapshot, author: authorView(author), authorBanned: !!author?.bannedAt, files, reviewedBy: s.reviewedBy });
     },
   },
