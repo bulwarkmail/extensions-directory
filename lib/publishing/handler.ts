@@ -70,7 +70,7 @@ export async function handlePublish(request: Request, dryRun: boolean): Promise<
     if (body.subpath !== undefined && subpath !== ext.subpath) {
       throw new HttpError(400, `This extension is built from the subpath "${ext.subpath}"; change it in the dashboard`, "subpath_mismatch");
     }
-    if (!ref) throw new HttpError(400, "ref is required (a tag, branch or commit)", "bad_request");
+    if (!ref) throw new HttpError(400, "ref is required: the name of the tag or branch to build", "bad_request");
     result = await createSubmission({
       authorId: auth.token.authorId,
       actor: { kind: "token", id: auth.token.id },

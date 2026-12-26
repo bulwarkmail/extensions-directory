@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { cleanSubpath, parseRepoUrl, source } from "./index";
+import { cleanSubpath, parseRepoUrl, resolveOwnRef, source } from "./index";
+import recorded from "./recorded-answers.json";
 import { get, setFetch } from "./http";
 
 afterEach(() => setFetch((...a) => fetch(...a)));
@@ -82,5 +83,48 @@ describe("sources", () => {
   it("refuses a Codeberg commit that doesn't match the SHA asked for", async () => {
     setFetch(async () => Response.json([{ sha: "b".repeat(40) }]));
     expect(await source("codeberg.org").resolveRef("a/b", "a".repeat(40))).toBeNull();
+  });
+});
+
+describe("tags, branches and default branch commits, from recorded answers", () => {
+  const asked: string[] = [];
+  const replay = () => {
+    asked.length = 0;
+    setFetch(async (input) => {
+      const url = decodeURI(String(input));
+      asked.push(url);
+      const answer = recorded.answers.find((a) => decodeURI(a.url) === url);
+      if (!answer) throw new Error(`no recorded answer for ${url}`);
+      return new Response(JSON.stringify(answer.body), { status: answer.status });
+    });
+  };
+
+  it.each([
+    ["github.com", "actions/checkout", "v4.1.0", "8ade135a41bc03ea155e62e844d188df1ea18608", "releases/v4.0.0", "1e31de5234b9f8995739874a8ce0492dc87873e2"],
+    ["gitlab.com", "gitlab-org/gitlab-test", "v1.0.0", "6f6d7e7ed97bb5f0054f2b1df789b39ca89b6ff9", "improve/awesome", "5937ac0a7beb003549fc5fd26fc247adbce4a52e"],
+    ["codeberg.org", "Codeberg/pages-server", "v6.4", "fbc06e105cba270c5249dad1264bc6d625538017", "feat/redis-caching", "794e155169e2a4b3e0c7c4bb52aba9824d0df5b4"],
+  ])("%s resolves a tag and a branch with a slash", async (host, repo, tag, tagSha, branch, branchSha) => {
+    replay();
+    expect(await source(host).resolveNamed(repo, "tags", tag)).toBe(tagSha);
+    expect(await source(host).resolveNamed(repo, "heads", branch)).toBe(branchSha);
+    expect(await source(host).resolveNamed(repo, "tags", "no-such-tag")).toBeNull();
+  });
+
+  it.each([
+    ["github.com", "actions/checkout", "main", "8ade135a41bc03ea155e62e844d188df1ea18608", "cd65d193f36ec87919b80a2db727372d637f2955"],
+    ["gitlab.com", "gitlab-org/gitlab-test", "master", "6f6d7e7ed97bb5f0054f2b1df789b39ca89b6ff9", "5b4bb08538b9249995b94aa69121365ba9d28082"],
+    ["codeberg.org", "Codeberg/pages-server", "main", "838a5bda92846725034218500ea1f498eb2e5d6f", "794e155169e2a4b3e0c7c4bb52aba9824d0df5b4"],
+  ])("%s tells whether a commit is on a branch", async (host, repo, branch, on, off) => {
+    replay();
+    expect(await source(host).onBranch(repo, on, branch)).toBe(true);
+    expect(await source(host).onBranch(repo, off, branch)).toBe(false);
+  });
+
+  it("asks nothing for a name git would not allow", async () => {
+    replay();
+    for (const ref of ["a..b", "main^", "main~1", "main:x", "v1@{0}", "a b", "a//b", "/a", "a/", ".a", "-a", "a.lock", "refs/tags/a..b", "refs/notes/one"]) {
+      expect(await resolveOwnRef(source("github.com"), "actions/checkout", ref, "main"), ref).toBeNull();
+    }
+    expect(asked).toEqual([]);
   });
 });

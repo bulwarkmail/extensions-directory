@@ -1,0 +1,146 @@
+{
+ "recorded": "2026-12-26, public sample repositories, fields trimmed to what is read",
+ "answers": [
+  {
+   "url": "https://api.github.com/repos/actions/checkout/commits/tags%2Fv4.1.0",
+   "status": 200,
+   "body": {
+    "sha": "8ade135a41bc03ea155e62e844d188df1ea18608"
+   }
+  },
+  {
+   "url": "https://api.github.com/repos/actions/checkout/commits/heads%2Freleases%2Fv4.0.0",
+   "status": 200,
+   "body": {
+    "sha": "1e31de5234b9f8995739874a8ce0492dc87873e2"
+   }
+  },
+  {
+   "url": "https://api.github.com/repos/actions/checkout/commits/heads%2Fmain",
+   "status": 200,
+   "body": {
+    "sha": "f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a"
+   }
+  },
+  {
+   "url": "https://api.github.com/repos/actions/checkout/commits/tags%2Fno-such-tag",
+   "status": 422,
+   "body": {
+    "message": "No commit found for SHA: tags/no-such-tag",
+    "status": "422"
+   }
+  },
+  {
+   "url": "https://api.github.com/repos/actions/checkout/compare/8ade135a41bc03ea155e62e844d188df1ea18608...main?per_page=1",
+   "status": 200,
+   "body": {
+    "status": "ahead",
+    "ahead_by": 89,
+    "behind_by": 0,
+    "total_commits": 89
+   }
+  },
+  {
+   "url": "https://api.github.com/repos/actions/checkout/compare/cd65d193f36ec87919b80a2db727372d637f2955...main?per_page=1",
+   "status": 200,
+   "body": {
+    "status": "behind",
+    "ahead_by": 0,
+    "behind_by": 1,
+    "total_commits": 0
+   }
+  },
+  {
+   "url": "https://gitlab.com/api/v4/projects/gitlab-org%2Fgitlab-test/repository/tags/v1.0.0",
+   "status": 200,
+   "body": {
+    "name": "v1.0.0",
+    "commit": {
+     "id": "6f6d7e7ed97bb5f0054f2b1df789b39ca89b6ff9"
+    }
+   }
+  },
+  {
+   "url": "https://gitlab.com/api/v4/projects/gitlab-org%2Fgitlab-test/repository/branches/improve%2Fawesome",
+   "status": 200,
+   "body": {
+    "name": "improve/awesome",
+    "commit": {
+     "id": "5937ac0a7beb003549fc5fd26fc247adbce4a52e"
+    }
+   }
+  },
+  {
+   "url": "https://gitlab.com/api/v4/projects/gitlab-org%2Fgitlab-test/repository/branches/master",
+   "status": 200,
+   "body": {
+    "name": "master",
+    "commit": {
+     "id": "ddd0f15ae83993f5cb66a927a28673882e99100b"
+    }
+   }
+  },
+  {
+   "url": "https://gitlab.com/api/v4/projects/gitlab-org%2Fgitlab-test/repository/tags/no-such-tag",
+   "status": 404,
+   "body": {
+    "message": "404 Tag Not Found"
+   }
+  },
+  {
+   "url": "https://gitlab.com/api/v4/projects/gitlab-org%2Fgitlab-test/repository/merge_base?refs[]=6f6d7e7ed97bb5f0054f2b1df789b39ca89b6ff9&refs[]=master",
+   "status": 200,
+   "body": {
+    "id": "6f6d7e7ed97bb5f0054f2b1df789b39ca89b6ff9"
+   }
+  },
+  {
+   "url": "https://gitlab.com/api/v4/projects/gitlab-org%2Fgitlab-test/repository/merge_base?refs[]=5b4bb08538b9249995b94aa69121365ba9d28082&refs[]=master",
+   "status": 200,
+   "body": {
+    "id": "54fcc214b94e78d7a41a9a8fe6d87a5e59500e51"
+   }
+  },
+  {
+   "url": "https://codeberg.org/api/v1/repos/Codeberg/pages-server/tags/v6.4",
+   "status": 200,
+   "body": {
+    "name": "v6.4",
+    "commit": {
+     "sha": "fbc06e105cba270c5249dad1264bc6d625538017"
+    }
+   }
+  },
+  {
+   "url": "https://codeberg.org/api/v1/repos/Codeberg/pages-server/branches/feat/redis-caching",
+   "status": 200,
+   "body": {
+    "name": "feat/redis-caching",
+    "commit": {
+     "id": "794e155169e2a4b3e0c7c4bb52aba9824d0df5b4"
+    }
+   }
+  },
+  {
+   "url": "https://codeberg.org/api/v1/repos/Codeberg/pages-server/tags/no-such-tag",
+   "status": 404,
+   "body": {
+    "message": "no-such-tag"
+   }
+  },
+  {
+   "url": "https://codeberg.org/api/v1/repos/Codeberg/pages-server/compare/main...838a5bda92846725034218500ea1f498eb2e5d6f",
+   "status": 200,
+   "body": {
+    "total_commits": 0
+   }
+  },
+  {
+   "url": "https://codeberg.org/api/v1/repos/Codeberg/pages-server/compare/main...794e155169e2a4b3e0c7c4bb52aba9824d0df5b4",
+   "status": 200,
+   "body": {
+    "total_commits": 15
+   }
+  }
+ ]
+}

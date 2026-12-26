@@ -26,7 +26,7 @@ beforeEach(() => {
   db.delete(schema.rateLimits).run();
   v++;
   addRepo("alice/plugins", {
-    refs: { [`v4.${v}.0`]: sha(400 + v) },
+    refs: { [`refs/tags/v4.${v}.0`]: sha(400 + v), [`v4.${v}.0`]: sha(400 + v) },
     commits: { [sha(400 + v)]: Object.fromEntries(Object.entries(plainPlugin("jitsi-meet", `4.${v}.0`)).map(([k, c]) => [`jitsi-meet/${k}`, c])) },
   });
 });
@@ -57,6 +57,23 @@ describe("API tokens", () => {
     expect(res.status).toBe(202);
     expect((await res.json()).data).toMatchObject({ submittedVia: "token", slug: "jitsi-meet", source: { repo: "alice/plugins", subpath: "jitsi-meet" } });
     expect(db.select().from(schema.apiTokens).where(eq(schema.apiTokens.id, row.id)).get()!.lastUsedAt).not.toBeNull();
+  });
+
+  it("submit the repository's tags, branches and default branch commits", async () => {
+    const { token } = await make();
+    const files = (n: number) => Object.fromEntries(Object.entries(plainPlugin("jitsi-meet", `4.${v}.${n}`)).map(([k, c]) => [`jitsi-meet/${k}`, c]));
+    const elsewhere = sha(900 + v);
+    const merged = sha(700 + v);
+    addRepo("alice/plugins", {
+      refs: { "refs/heads/main": sha(800 + v), "refs/notes/one": elsewhere, "notes/one": elsewhere },
+      commits: { [elsewhere]: files(1), [merged]: files(2), [sha(800 + v)]: files(3) },
+      history: [merged],
+    });
+    for (const ref of ["refs/notes/one", "notes/one"]) expect(await code(await publish(token, { ref }))).toEqual({ status: 400, code: "bad_ref" });
+    const refused = await (await publish(token, { ref: elsewhere })).json();
+    expect(refused.error.message).toContain("send the name of the tag or branch as ref");
+    expect((await publish(token, { ref: merged })).status).toBe(202);
+    expect((await publish(token, { ref: "refs/heads/main" })).status).toBe(202);
   });
 
   it("refuse a mistyped token before looking it up", async () => {

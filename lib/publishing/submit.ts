@@ -6,7 +6,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/lib/db/client";
 import { extensionMembers, extensions, extensionVersions, OPEN_STATUSES, submissions, type SourceHost } from "@/lib/db/schema";
 import { validateManifest } from "@/lib/manifest";
-import { source, SourceError } from "@/lib/sources";
+import { resolveOwnRef, source, SourceError } from "@/lib/sources";
 import { assertActorAllowed } from "@/lib/auth/guard";
 import { isBulwarkOrg } from "@/lib/orgs";
 import { HttpError } from "@/lib/auth/session";
@@ -55,8 +55,18 @@ export async function createSubmission(req: SubmitRequest): Promise<SubmitResult
   if (!info) throw new HttpError(400, `Repository ${req.repo} does not exist on ${req.host}`, "repo_not_found");
   if (!info.isPublic) throw new HttpError(400, `Repository ${req.repo} is not public`, "repo_private");
 
-  const commit = req.commit ?? (await src.resolveRef(req.repo, req.ref).catch(() => null));
-  if (!commit || !/^[0-9a-f]{40}$/.test(commit)) throw new HttpError(400, `"${req.ref}" is not a branch, tag or commit of ${req.repo}`, "bad_ref");
+  // An API token submits for review what is in the repository's tags, branches
+  // and default branch.
+  const own = req.via === "token" && !req.dryRun;
+  const commit = req.commit ?? (await (own ? resolveOwnRef(src, req.repo, req.ref, info.defaultBranch) : src.resolveRef(req.repo, req.ref)).catch((err) => {
+    if (own) throw new HttpError(502, `Could not reach ${req.host}: ${err instanceof Error ? err.message : String(err)}`, "source_unavailable");
+    return null;
+  }));
+  if (!commit || !/^[0-9a-f]{40}$/.test(commit)) {
+    throw new HttpError(400, own
+      ? `"${req.ref}" is not a tag or branch of ${req.repo}, nor a commit on ${info.defaultBranch}. With an API token, send the name of the tag or branch as ref, for example "v1.2.0" (GitHub Actions: github.ref_name, GitLab CI: $CI_COMMIT_TAG).`
+      : `"${req.ref}" is not a branch, tag or commit of ${req.repo}`, "bad_ref");
+  }
 
   const manifestPath = req.subpath ? `${req.subpath}/manifest.json` : "manifest.json";
   let raw: Buffer | null;
