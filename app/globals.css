@@ -427,6 +427,9 @@ h3 {
   font-size: 16px;
 }
 .bw-nav-menu a {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   padding: 10px 0;
   border-top: 1px solid var(--bw-rule);
 }
@@ -436,7 +439,8 @@ h3 {
   border-top: 0;
   padding: 12px 20px;
 }
-@media (max-width: 900px) {
+/* Narrower than this the links and buttons don't fit on one line. */
+@media (max-width: 1140px) {
   .bw-nav-in {
     gap: 12px;
     height: 60px;
@@ -450,7 +454,7 @@ h3 {
     gap: 8px;
   }
 }
-@media (min-width: 901px) {
+@media (min-width: 1141px) {
   .bw-nav-phone {
     display: none;
   }
