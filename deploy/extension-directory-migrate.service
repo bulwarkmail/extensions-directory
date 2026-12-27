@@ -1,0 +1,17 @@
+[Unit]
+Description=Extension directory, database backup and migration of the next release
+
+[Service]
+Type=oneshot
+User=extdir-web
+Group=extdir
+UMask=0007
+WorkingDirectory=/opt/extension-directory/next
+EnvironmentFile=/etc/bulwarkmail/extension-directory.env
+UnsetEnvironment=SIGNING_KEY_FILE HYBRID_SIGNING_KEY_FILE SMTP_PASSWORD SANDBOX_SSH_KEY
+ExecStart=/usr/bin/node deploy/migrate.cjs --backup /opt/extension-directory/backups/new.db
+NoNewPrivileges=yes
+ProtectSystem=strict
+PrivateTmp=yes
+ProtectHome=yes
+ReadWritePaths=/opt/extension-directory/data /opt/extension-directory/backups

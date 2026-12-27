@@ -1,0 +1,28 @@
+[Unit]
+Description=Extension directory, worker
+After=network.target
+# Keep trying after a few crashes in a row, so a rollback can always start it.
+StartLimitIntervalSec=0
+
+[Service]
+User=extdir-worker
+Group=extdir
+UMask=0007
+WorkingDirectory=/opt/extension-directory/current
+EnvironmentFile=/etc/bulwarkmail/extension-directory.env
+# Set here, not with Environment=, because a line in that file would win over that.
+ExecStart=/usr/bin/env STAGING_DIR=/opt/extension-directory/data/staging SANDBOX_BUILD_TMP=/opt/extension-directory/data/tmp-builds SANDBOX_BUILD_CACHE=/opt/extension-directory/data/build-cache NODE_ENV=production /usr/bin/node deploy/dist/worker.cjs
+Restart=always
+RestartSec=2
+# Node ends with 143 when systemd stops it, which is no failure.
+SuccessExitStatus=143
+TimeoutStopSec=30
+MemoryMax=1G
+NoNewPrivileges=yes
+ProtectSystem=strict
+PrivateTmp=yes
+ProtectHome=yes
+ReadWritePaths=/opt/extension-directory/data /var/lib/extdir-worker
+
+[Install]
+WantedBy=multi-user.target
