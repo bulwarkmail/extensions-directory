@@ -1,0 +1,28 @@
+[Unit]
+Description=Extension directory, website
+After=network.target
+# Keep trying after a few crashes in a row, so a rollback can always start it.
+StartLimitIntervalSec=0
+
+[Service]
+User=extdir-web
+Group=extdir
+UMask=0007
+WorkingDirectory=/opt/extension-directory/current
+EnvironmentFile=/etc/bulwarkmail/extension-directory.env
+UnsetEnvironment=SIGNING_KEY_FILE HYBRID_SIGNING_KEY_FILE SMTP_PASSWORD SANDBOX_SSH_KEY
+# Set here, not with Environment=, because a line in that file would win over that.
+ExecStart=/usr/bin/env STAGING_DIR=/opt/extension-directory/data/staging SANDBOX_BUILD_TMP=/opt/extension-directory/data/tmp-builds SANDBOX_BUILD_CACHE=/opt/extension-directory/data/build-cache PORT=3004 HOSTNAME=127.0.0.1 NODE_ENV=production /usr/bin/node server.js
+Restart=always
+RestartSec=2
+# Node ends with 143 when systemd stops it, which is no failure.
+SuccessExitStatus=143
+MemoryMax=768M
+NoNewPrivileges=yes
+ProtectSystem=strict
+PrivateTmp=yes
+ProtectHome=yes
+ReadWritePaths=/opt/extension-directory/data
+
+[Install]
+WantedBy=multi-user.target

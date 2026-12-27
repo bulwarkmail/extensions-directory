@@ -1,6 +1,6 @@
 // Entry point of the build worker, bundled to deploy/dist/worker.cjs by
-// `npm run build:scripts` and run by pm2 next to the web app
-// (deploy/ecosystem.config.cjs). Stops cleanly on SIGTERM/SIGINT.
+// `npm run build:scripts` and run by systemd next to the web app
+// (deploy/extension-directory-worker.service). Stops cleanly on SIGTERM/SIGINT.
 import path from "path";
 import { decodeInChildProcess } from "../lib/images";
 import { startWorker } from "../lib/worker";

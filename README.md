@@ -41,15 +41,17 @@ set `SANDBOX_RUNNER=off`: extensions without a build step still go through.
 
 The `Dockerfile` and `docker-compose.yml` run the website only. They start no worker, so submissions
 stay queued and nothing is built, signed or published, and they don't apply the database migrations.
-Production runs under pm2 as described under Deploying.
+Production runs under systemd as described under Deploying.
 
 Checks, as CI runs them: `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`,
 `npm run build:scripts`, `npm run build:cli`.
 
 ## Deploying
 
-Production runs on mail.rath.li under pm2, behind nginx, as two apps from the same release: the website
-(user `extdir-web`) and the worker (user `extdir-worker`). Builds run on a separate VM (VM 111
+Production runs on mail.rath.li under systemd, behind nginx, as two services from the same release:
+the website (`extension-directory.service`, user `extdir-web`) and the worker
+(`extension-directory-worker.service`, user `extdir-worker`), plus a oneshot migration service
+(`extension-directory-migrate.service`, user `extdir-web`). Builds run on a separate VM (VM 111
 `extbuild`, 10.10.10.67) that the worker reaches over SSH; see [`deploy/build-vm`](deploy/build-vm).
 The one-time server preparation is [`deploy/server-setup.sh`](deploy/server-setup.sh).
 
@@ -57,24 +59,30 @@ To deploy, open **Actions → Deploy → Run workflow** on `main`. The same work
 push to `main` once the repository variable `AUTO_DEPLOY` is set to `true`; while it is unset, pushes
 only run CI.
 
-The workflow builds the standalone server and the bundled scripts on the runner, starts that exact
-bundle and checks that it answers, then streams it over SSH to `/usr/local/bin/extdir-deploy` on the
-server ([`deploy/extdir-deploy.sh`](deploy/extdir-deploy.sh)). The deploy key can run nothing else. On
-the server the script:
+The workflow runs in two jobs. The build job builds the standalone server and the bundled scripts on
+the runner, starts that exact bundle and checks that it answers, without access to the deploy key.
+The deploy job downloads that verified artifact and streams it over SSH as `bw-deploy` to
+`/usr/local/bin/extdir-deploy` on the server ([`deploy/extdir-deploy.sh`](deploy/extdir-deploy.sh)).
+The deploy key can run nothing else, and `bw-deploy` cannot read the settings or the database. On the server
+the script:
 
-1. unpacks the bundle into `/opt/extension-directory/releases/<time>-<sha>`,
-2. backs up the database to `/opt/extension-directory/backups/`,
-3. applies new migrations and the data steps after them ([`deploy/migrate.cjs`](deploy/migrate.cjs),
-   [`scripts/post-migrate.ts`](scripts/post-migrate.ts)),
-4. points `/opt/extension-directory/current` at the release and reloads pm2
-   ([`deploy/ecosystem.config.cjs`](deploy/ecosystem.config.cjs)),
-5. checks the site answers, and switches back to the previous release if it does not.
+1. unpacks the bundle into `/opt/extension-directory/releases/<time>-<sha>` and rejects foreign links
+   and `.env` files,
+2. points `/opt/extension-directory/next` at the release and starts
+   `extension-directory-migrate.service`, which runs as `extdir-web` to back up the database to
+   `/opt/extension-directory/backups/` and apply new migrations and data steps
+   ([`deploy/migrate.cjs`](deploy/migrate.cjs), [`scripts/post-migrate.ts`](scripts/post-migrate.ts)),
+3. points `/opt/extension-directory/current` at the release and restarts `extension-directory.service`
+   and `extension-directory-worker.service`,
+4. checks the site answers, and switches back to the previous release if it does not.
 
 The same workflow has a **rollback** action that switches to the previous release. The server keeps
-the last five releases and ten database backups. `.env`, `data/` and `keys/` live in
-`/opt/extension-directory` and are shared by every release.
+the last five releases and ten database backups. `data/` and `keys/` live in
+`/opt/extension-directory` and are shared by every release. The settings are in
+`/etc/bulwarkmail/extension-directory.env`, which only root reads. systemd hands them to the services,
+so a change needs a restart of both.
 
-In production the web app needs three keys of its own in `.env`, each made with
+In production the web app needs three keys of its own in that file, each made with
 `openssl rand -hex 32`: `AUTHOR_SESSION_SECRET` seals the session cookie, `TOKEN_PEPPER` keys the stored
 hashes of API tokens and `IP_HASH_SALT` keys the stored hashes of client addresses. When one of them is
 missing, shorter than 32 characters or obviously not random, the app answers every request with an
@@ -91,8 +99,9 @@ The workflow needs the `production` environment secret `DEPLOY_SSH_KEY` and the 
 `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_UMAMI_WEBSITE_ID` and `NEXT_PUBLIC_UMAMI_SCRIPT_URL`, which are
 built into the page.
 
-After changing `deploy/extdir-deploy.sh`, copy it to `/usr/local/bin/extdir-deploy` on the server by
-hand; the workflow does not update the script that receives it.
+After changing `deploy/extdir-deploy.sh` or `deploy/extension-directory*.service`, install them into
+`/usr/local/bin/extdir-deploy` and `/etc/systemd/system/` on the server by hand; the workflow does not
+update the script or the unit files.
 
 ## Agents and official plugins
 
@@ -118,7 +127,7 @@ log as `agent`, with a link to the workflow run. The runs and their results are 
 People sign in with their Bulwark account: OpenID Connect (authorization code with PKCE) against
 Bulwark ID, the authentik instance at id.bulwarkmail.org, which also offers GitHub sign-in. The web app
 needs `BULWARK_ID_ISSUER` (`https://id.bulwarkmail.org/application/o/bulwark-extensions/`),
-`BULWARK_ID_CLIENT_ID` (`bulwark-extensions`) and `BULWARK_ID_CLIENT_SECRET` in `.env`. The client's
+`BULWARK_ID_CLIENT_ID` (`bulwark-extensions`) and `BULWARK_ID_CLIENT_SECRET` in the settings. The client's
 redirect URI is `https://extensions.bulwarkmail.org/api/v1/auth/callback` (`http://localhost:3001/...`
 in development) and it asks for the scopes `openid profile email github`.
 
@@ -182,7 +191,7 @@ To switch it on, in this order:
 3. On the server, add the root to `EXTENSIONS_ROOT_KEYS` (comma-separated, next to the Ed25519 root),
    put the online key in `keys/signing-hybrid.json` (owner the worker user, `chmod 600`: the worker
    refuses a file other users can read), set
-   `HYBRID_SIGNING_KEY_FILE` to that file in `.env`, run `node deploy/dist/keys.cjs import keyring-v2.json`
+   `HYBRID_SIGNING_KEY_FILE` to that file in the settings, run `node deploy/dist/keys.cjs import keyring-v2.json`
    and restart the worker. New versions are signed with both keys from then on.
 4. Sign the versions published before: `node deploy/dist/resign-hybrid.cjs` lists them and writes
    nothing; `node deploy/dist/resign-hybrid.cjs --write` signs them. It signs only what the bundle

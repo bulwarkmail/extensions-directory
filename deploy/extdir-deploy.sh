@@ -1,29 +1,35 @@
 #!/usr/bin/env bash
 # Deploys a release of the extension directory on mail.rath.li.
 #
-# Installed as /usr/local/bin/extdir-deploy and run as the `ubuntu` user
-# through a forced command on the deploy key in ~ubuntu/.ssh/authorized_keys:
+# Installed as /usr/local/bin/extdir-deploy and run as the `bw-deploy` user
+# through a forced command on the deploy key in
+# /home/bw-deploy/.ssh/authorized_keys:
 #
-#   command="/usr/local/bin/extdir-deploy",restrict ssh-ed25519 AAAA... extensions-directory deploy
+#   command="/usr/local/bin/extdir-deploy",restrict ssh-ed25519 AAAA... extension directory
 #
-# so the key can do nothing but this. The requested action comes in
-# SSH_ORIGINAL_COMMAND:
+# so the key can do nothing but this. Re-install it by hand when this file
+# changes. The requested action comes in SSH_ORIGINAL_COMMAND:
 #
 #   deploy <sha>   read a release tarball (built by .github/workflows/deploy.yml)
 #                  from stdin, back up the database, migrate, switch, check
 #   rollback       switch back to the previous release
 #   status         print the current release and the last few
 #
-# Layout under /opt/extension-directory (app files owned by ubuntu):
-#   .env, data/            shared across releases
-#   releases/<time>-<sha>/ unpacked standalone builds, newest five kept
-#   current -> releases/…  what pm2 runs (ecosystem.config.cjs)
+# Layout under /opt/extension-directory:
+#   data/                  shared across releases (group extdir; bw-deploy cannot read it)
+#   releases/<time>-<sha>/ unpacked standalone builds, newest five kept (owned by bw-deploy)
+#   current -> releases/…  what extension-directory.service and extension-directory-worker.service run
+#   next -> releases/…     temporary link while extension-directory-migrate.service runs
 #   backups/               database copy taken before each deploy, ten kept
-# pm2 runs as root, so only the pm2 calls use sudo.
+# The settings are in /etc/bulwarkmail/extension-directory.env, which only root
+# reads: systemd hands them to the services.
+# Only the three systemd service calls use sudo (allowed in /etc/sudoers.d/bw-deploy).
 set -euo pipefail
 
 BASE=/opt/extension-directory
-APP=extension-directory
+WEB_SERVICE=extension-directory.service
+WORKER_SERVICE=extension-directory-worker.service
+MIGRATE_SERVICE=extension-directory-migrate.service
 PORT=3004
 KEEP_RELEASES=5
 KEEP_BACKUPS=10
@@ -31,8 +37,7 @@ KEEP_BACKUPS=10
 log() { echo "[extdir-deploy] $*"; }
 
 healthy() {
-  local i
-  for i in $(seq 1 30); do
+  for _ in $(seq 1 30); do
     if curl -fsS -o /dev/null "http://127.0.0.1:${PORT}/api/v1/stats" &&
        curl -fsS -o /dev/null "http://127.0.0.1:${PORT}/"; then
       return 0
@@ -42,18 +47,50 @@ healthy() {
   return 1
 }
 
-# Start or reload the pm2 process from the ecosystem file. The first deploy
-# replaces the old `npm run start` process with the standalone server.
 run_current() {
-  local script
-  script=$(sudo -n pm2 jlist | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const p=JSON.parse(s).find(p=>p.name===process.argv[1]);console.log(p?p.pm2_env.pm_exec_path:"")})' "$APP")
-  if [[ "$script" == "$BASE/current/server.js" || "$script" == "$BASE"/releases/*/server.js ]]; then
-    sudo -n pm2 reload "$BASE/ecosystem.config.cjs" --update-env
-  else
-    [[ -n "$script" ]] && sudo -n pm2 delete "$APP"
-    sudo -n pm2 start "$BASE/ecosystem.config.cjs"
-  fi
-  sudo -n pm2 save >/dev/null
+  sudo -n /usr/bin/systemctl restart "$WEB_SERVICE" &&
+    sudo -n /usr/bin/systemctl restart "$WORKER_SERVICE"
+}
+
+refuse_foreign_links() {
+  local rel real_rel link target
+  rel=$1
+  real_rel=$(realpath -m "$rel")
+  while IFS= read -r -d '' link; do
+    target=$(realpath -m "$link" 2>/dev/null) || {
+      log "unresolvable link: ${link#"$rel"/}"
+      return 1
+    }
+    [[ "$target" == "$real_rel"/* ]] || {
+      log "link out of the release: ${link#"$rel"/}"
+      return 1
+    }
+  done < <(find "$rel" -type l -print0)
+}
+
+releases_newest_first() {
+  find "$BASE/releases" -mindepth 1 -maxdepth 1 -type d | sort -r
+}
+
+prune_old_releases() {
+  local cur old dir
+  cur=$(current_release)
+  old=$({ releases_newest_first | grep -vxF "$cur" || true; } | tail -n +"$KEEP_RELEASES")
+  [[ -n "$old" ]] || return 0
+  while IFS= read -r dir; do
+    [[ -n "$dir" && "$dir" == "$BASE"/releases/* ]] || continue
+    rm -rf -- "$dir" || log "could not remove $dir"
+  done <<< "$old"
+}
+
+prune_old_backups() {
+  local old file
+  old=$(find "$BASE/backups" -mindepth 1 -maxdepth 1 -type f -name 'extensions-*.db' | sort -r | tail -n +"$((KEEP_BACKUPS + 1))")
+  [[ -n "$old" ]] || return 0
+  while IFS= read -r file; do
+    [[ -n "$file" && "$file" == "$BASE"/backups/extensions-*.db ]] || continue
+    rm -f -- "$file" || log "could not remove $file"
+  done <<< "$old"
 }
 
 # Point `current` at a release atomically.
@@ -62,15 +99,18 @@ switch_to() {
   mv -Tf "$BASE/current.next" "$BASE/current"
 }
 
-# Back to the pre-CI setup (npm run start in $BASE), for a failed first deploy.
-restore_legacy() {
-  log "restoring the previous npm start process"
-  sudo -n pm2 delete "$APP" || true
-  sudo -n pm2 start npm --name "$APP" --cwd "$BASE" -- run start -- --port "$PORT"
-  sudo -n pm2 save >/dev/null
+current_release() {
+  [[ -L "$BASE/current" ]] || return 0
+  local target
+  target=$(readlink -f "$BASE/current" 2>/dev/null) || return 0
+  if [[ "$target" == "$BASE"/releases/* && -d "$target" ]]; then
+    echo "$target"
+  fi
+  return 0
 }
 
 cmd=${SSH_ORIGINAL_COMMAND:-${1:-}}
+mkdir -p "$BASE/releases" "$BASE/backups"
 exec 9>"$BASE/.deploy.lock"
 flock -n 9 || { log "another deploy is running"; exit 1; }
 
@@ -80,55 +120,74 @@ case "$cmd" in
     [[ "$sha" =~ ^[0-9a-f]{7,40}$ ]] || { log "bad revision: $sha"; exit 2; }
     stamp=$(date -u +%Y%m%d%H%M%S)
     rel="$BASE/releases/${stamp}-${sha:0:12}"
-    mkdir -p "$BASE/releases" "$BASE/backups" "$rel"
+    mkdir -p "$rel"
     log "unpacking into $rel"
-    tar -xz -C "$rel" --no-same-owner
-    [[ -f "$rel/server.js" && -f "$rel/deploy/migrate.cjs" ]] || { log "not a release tarball"; rm -rf "$rel"; exit 3; }
+    timeout 600 tar -xz -C "$rel" --no-same-owner ||
+      { log "upload broke off"; rm -rf "$rel"; exit 4; }
+    refuse_foreign_links "$rel" || { rm -rf "$rel"; exit 3; }
+    [[ -z "$(find "$rel" -maxdepth 1 -name '.env*' -print -quit)" && ! -e "$rel/data" && ! -L "$rel/data" ]] ||
+      { log "release contains reserved .env or data path"; rm -rf "$rel"; exit 3; }
+    [[ -f "$rel/server.js" && -f "$rel/deploy/migrate.cjs" ]] ||
+      { log "not a release tarball"; rm -rf "$rel"; exit 3; }
     ln -s "$BASE/data" "$rel/data"
-    ln -s "$BASE/.env" "$rel/.env"
     echo "$sha" > "$rel/REVISION"
 
-    db=$(sed -n 's/^DATABASE_PATH=//p' "$BASE/.env")
-    (cd "$rel" && DATABASE_PATH="$db" node deploy/migrate.cjs --backup "$BASE/backups/extensions-${stamp}.db")
-
-    previous=$(readlink -f "$BASE/current" 2>/dev/null || true)
-    cp "$rel/deploy/ecosystem.config.cjs" "$BASE/ecosystem.config.cjs"
-    switch_to "$rel"
-    run_current
-    if healthy; then
-      log "live: $(basename "$rel")"
-    else
-      log "health check failed"
-      if [[ -n "$previous" && -d "$previous" ]]; then
-        switch_to "$previous"
-        run_current
-      else
-        rm -f "$BASE/current"
-        restore_legacy
-      fi
+    ln -sfn "$rel" "$BASE/next"
+    if ! sudo -n /usr/bin/systemctl start "$MIGRATE_SERVICE"; then
+      rm -f "$BASE/next" "$BASE/backups/new.db"
+      rm -rf "$rel"
+      log "database migration failed"
+      exit 4
+    fi
+    rm -f "$BASE/next"
+    if ! mv -f "$BASE/backups/new.db" "$BASE/backups/extensions-${stamp}.db"; then
+      rm -rf "$rel"
+      log "database backup missing"
       exit 4
     fi
 
-    ls -1dt "$BASE"/releases/*/ | tail -n +$((KEEP_RELEASES + 1)) | xargs -r rm -rf
-    ls -1t "$BASE"/backups/extensions-*.db 2>/dev/null | tail -n +$((KEEP_BACKUPS + 1)) | xargs -r rm -f
+    previous=$(current_release)
+    switch_to "$rel"
+    if run_current && healthy; then
+      log "live: $(basename "$rel")"
+    else
+      log "restart or health check failed"
+      if [[ -n "$previous" ]]; then
+        switch_to "$previous"
+        run_current || log "restart failed"
+        log "back on $(basename "$previous")"
+      else
+        rm -f "$BASE/current"
+      fi
+      rm -rf -- "$rel" || true
+      exit 4
+    fi
+
+    prune_old_releases
+    prune_old_backups
     ;;
 
   rollback)
-    cur=$(readlink -f "$BASE/current")
-    prev=$(ls -1dt "$BASE"/releases/*/ | sed 's:/$::' | grep -vx "$cur" | head -n 1 || true)
+    cur=$(current_release)
+    prev=$(releases_newest_first | grep -vxF "$cur" | head -n 1 || true)
     [[ -n "$prev" ]] || { log "no earlier release to roll back to"; exit 5; }
     switch_to "$prev"
-    run_current
-    healthy && log "rolled back to $(basename "$prev")" || { log "rolled back, but the health check failed"; exit 4; }
+    if run_current && healthy; then
+      log "rolled back to $(basename "$prev")"
+    else
+      log "rolled back, but the restart or health check failed"
+      exit 4
+    fi
     ;;
 
   status)
-    if [[ -L "$BASE/current" ]]; then
-      echo "current: $(basename "$(readlink -f "$BASE/current")")"
+    cur=$(current_release)
+    if [[ -n "$cur" ]]; then
+      echo "current: $(basename "$cur")"
     else
-      echo "current: none (still the npm start process from before CI)"
+      echo "current: none"
     fi
-    ls -1dt "$BASE"/releases/*/ 2>/dev/null | head -n "$KEEP_RELEASES" | xargs -r -n1 basename
+    releases_newest_first | head -n "$KEEP_RELEASES" | xargs -r -n1 basename || true
     ;;
 
   *)
