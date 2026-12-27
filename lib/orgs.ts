@@ -62,19 +62,24 @@ export function accountsByLogin(login: string, { orgs = false } = {}): Author[] 
   return users;
 }
 
+function assertNotLastOwner(org: Author, authorId: string): void {
+  const owners = db.select({ id: orgMembers.authorId }).from(orgMembers).where(and(eq(orgMembers.orgId, org.id), eq(orgMembers.role, "owner"))).all();
+  if (owners.length === 1 && owners[0].id === authorId) throw new HttpError(409, "An organization needs an owner; add another owner first", "last_owner");
+}
+
 export async function addOrgMember(org: Author, login: string, role: OrgRole, actor: Actor, request?: Request) {
   if (role !== "owner" && role !== "member") throw new HttpError(400, "role must be owner or member", "bad_request");
   const [a] = accountsByLogin(login);
   if (!a) throw new HttpError(404, `${login} has not signed in to the directory yet`, "not_found");
   if (isBanned(a)) throw new HttpError(409, `${login} is banned`, "conflict");
+  if (role !== "owner") assertNotLastOwner(org, a.id);
   await db.insert(orgMembers).values({ orgId: org.id, authorId: a.id, role, addedBy: actor.id ?? null })
     .onConflictDoUpdate({ target: [orgMembers.orgId, orgMembers.authorId], set: { role } });
   await audit(actor, "org.member.add", { kind: "author", id: org.id }, { org: org.githubLogin, login: a.githubLogin, role }, request);
 }
 
 export async function removeOrgMember(org: Author, authorId: string, actor: Actor, request?: Request) {
-  const owners = db.select().from(orgMembers).where(and(eq(orgMembers.orgId, org.id), eq(orgMembers.role, "owner"))).all();
-  if (owners.length === 1 && owners[0].authorId === authorId) throw new HttpError(409, "An organization needs an owner; add another owner first", "last_owner");
+  assertNotLastOwner(org, authorId);
   const res = db.delete(orgMembers).where(and(eq(orgMembers.orgId, org.id), eq(orgMembers.authorId, authorId))).run();
   if (res.changes !== 1) throw new HttpError(404, "Not a member", "not_found");
   await audit(actor, "org.member.remove", { kind: "author", id: org.id }, { org: org.githubLogin, authorId }, request);

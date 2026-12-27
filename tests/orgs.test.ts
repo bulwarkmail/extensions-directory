@@ -137,6 +137,7 @@ describe("org members", () => {
     await signIn("olivia");
     expect((await call("POST", "/orgs/bulwarkmail/members", { login: "erin" })).status).toBe(201);
     expect((await call("DELETE", "/orgs/bulwarkmail/members/olivia")).status).toBe(409);
+    expect((await call("POST", "/orgs/bulwarkmail/members", { login: "olivia" })).status).toBe(409);
     await signIn("erin");
     expect((await call("GET", "/extensions/org-thing/manage")).status).toBe(200);
     expect((await call("DELETE", "/orgs/bulwarkmail/members/erin")).status).toBe(200);
