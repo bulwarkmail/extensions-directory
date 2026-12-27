@@ -23,6 +23,7 @@ const { createToken } = await import("@/lib/auth/tokens");
 const { queueNotification } = await import("@/lib/notify");
 const { housekeeping } = await import("@/lib/worker");
 const { getExtensions } = await import("@/lib/db/queries");
+const { verifyData } = await import("@/lib/verify-data");
 const v1Detail = await import("@/app/api/v1/extension/[slug]/route");
 
 const ORG = "e1a8f4a1-9b4e-4568-afb7-d7e1cdf6afa4";
@@ -136,6 +137,7 @@ describe("org members", () => {
     await signIn("olivia");
     expect((await call("POST", "/orgs/bulwarkmail/members", { login: "erin" })).status).toBe(201);
     expect((await call("DELETE", "/orgs/bulwarkmail/members/olivia")).status).toBe(409);
+    expect((await call("POST", "/orgs/bulwarkmail/members", { login: "olivia" })).status).toBe(409);
     await signIn("erin");
     expect((await call("GET", "/extensions/org-thing/manage")).status).toBe(200);
     expect((await call("DELETE", "/orgs/bulwarkmail/members/erin")).status).toBe(200);
@@ -153,6 +155,35 @@ describe("people outside the org", () => {
     expect((await call("POST", "/extensions", { slug: "org-sneak", repository: "bulwarkmail/plugins", owner: "alice" })).status).toBe(403);
     expect((await call("GET", "/orgs/bulwarkmail/members")).status).toBe(404);
     expect(db.select().from(schema.extensions).where(eq(schema.extensions.slug, "org-sneak")).get()).toBeUndefined();
+  });
+});
+
+describe("the owner check after a deploy", () => {
+  const ownerless = () => verifyData(db.$client, "no-uploads").problems.filter((p) => p.includes("no owner"));
+
+  it("takes the organization's owner for its extensions, and reports one nobody owns", () => {
+    expect(ownerless()).toEqual([]);
+    db.update(schema.orgMembers).set({ role: "member" }).where(eq(schema.orgMembers.authorId, "olivia")).run();
+    expect(ownerless()).toContain("org-thing: no owner in extension_members, and its organization has none in org_members");
+    db.update(schema.orgMembers).set({ role: "owner" }).where(eq(schema.orgMembers.authorId, "olivia")).run();
+
+    const ofBob = and(eq(schema.extensionMembers.extensionId, "ext-nord"), eq(schema.extensionMembers.authorId, "author-bob"));
+    db.update(schema.extensionMembers).set({ role: "maintainer" }).where(ofBob).run();
+    expect(ownerless()).toEqual(["nord: no owner in extension_members"]);
+    db.update(schema.extensionMembers).set({ role: "owner" }).where(ofBob).run();
+  });
+});
+
+describe("a person's extension", () => {
+  it("keeps its last owner, who can step down once there is another", async () => {
+    await signIn("author-bob");
+    const add = (login: string, role?: string) => call("POST", "/extensions/nord/members", { login, role });
+    expect(await add("bob")).toMatchObject({ status: 409, body: { error: { code: "last_owner" } } });
+    expect((await add("erin", "owner")).status).toBe(201);
+    expect((await add("bob", "maintainer")).status).toBe(201);
+    await signIn("erin");
+    expect((await add("bob", "owner")).status).toBe(201);
+    expect((await call("DELETE", "/extensions/nord/members/erin")).status).toBe(200);
   });
 });
 
