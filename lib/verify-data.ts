@@ -38,9 +38,13 @@ export function verifyData(sqlite: Database.Database, uploadsDir: string): Verif
   ];
   for (const m of media) if (!fs.existsSync(file(m.p))) problems.push(`${m.slug}: image missing (${m.p})`);
 
-  if (has("extension_members")) {
-    const orphans = sqlite.prepare("select slug from extensions e where not exists (select 1 from extension_members m where m.extension_id = e.id and m.role = 'owner')").all() as { slug: string }[];
-    for (const o of orphans) problems.push(`${o.slug}: no owner in extension_members`);
+  // As in memberRole (lib/auth/guard.ts): an organization's extension is owned
+  // through org_members and needs no owner row of its own.
+  if (has("org_members")) {
+    const orphans = sqlite.prepare(`select e.slug, coalesce(a.kind, 'user') kind from extensions e left join authors a on a.id = e.author_id
+      where not exists (select 1 from extension_members m where m.extension_id = e.id and m.role = 'owner')
+        and not exists (select 1 from org_members o where o.org_id = e.author_id and o.role = 'owner' and a.kind = 'org')`).all() as { slug: string; kind: string }[];
+    for (const o of orphans) problems.push(`${o.slug}: no owner in extension_members${o.kind === "org" ? ", and its organization has none in org_members" : ""}`);
   }
   const versionCols = (sqlite.prepare("pragma table_info(extension_versions)").all() as { name: string }[]).map((c) => c.name);
   if (versionCols.includes("download_count")) {

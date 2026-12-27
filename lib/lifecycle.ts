@@ -173,9 +173,19 @@ export async function decideTextChange(id: string, approve: boolean, reviewerId:
 
 // ── members ──────────────────────────────────────────────────────────────────
 
+/** Whether `authorId` is the only owner; an organization's extension always has its org owners. */
+function isLastOwner(ext: Ext, authorId: string): boolean {
+  if (db.select({ kind: authors.kind }).from(authors).where(eq(authors.id, ext.authorId)).get()?.kind === "org") return false;
+  const owners = db.select({ id: extensionMembers.authorId }).from(extensionMembers).where(and(eq(extensionMembers.extensionId, ext.id), eq(extensionMembers.role, "owner"))).all();
+  return owners.length === 1 && owners[0].id === authorId;
+}
+
+const LAST_OWNER = "An extension needs an owner; add another owner first";
+
 export async function addMember(ext: Ext, githubLogin: string, role: "owner" | "maintainer", actor: Actor, request?: Request) {
   const [a] = accountsByLogin(githubLogin);
   if (!a) throw new HttpError(404, `${githubLogin} has not signed in to the directory yet`, "not_found");
+  if (role !== "owner" && isLastOwner(ext, a.id)) throw new HttpError(409, LAST_OWNER, "last_owner");
   await db.insert(extensionMembers).values({ extensionId: ext.id, authorId: a.id, role, addedBy: actor.id ?? null })
     .onConflictDoUpdate({ target: [extensionMembers.extensionId, extensionMembers.authorId], set: { role } });
   await audit(actor, "member.add", { kind: "extension", id: ext.id }, { slug: ext.slug, login: a.githubLogin, role }, request);
@@ -183,9 +193,7 @@ export async function addMember(ext: Ext, githubLogin: string, role: "owner" | "
 
 export async function removeMember(ext: Ext, authorId: string, actor: Actor, request?: Request) {
   const owners = db.select().from(extensionMembers).where(and(eq(extensionMembers.extensionId, ext.id), eq(extensionMembers.role, "owner"))).all();
-  // An organization's extension always has its org owners.
-  const orgOwned = db.select({ kind: authors.kind }).from(authors).where(eq(authors.id, ext.authorId)).get()?.kind === "org";
-  if (!orgOwned && owners.length === 1 && owners[0].authorId === authorId) throw new HttpError(409, "An extension needs an owner; add another owner first", "last_owner");
+  if (isLastOwner(ext, authorId)) throw new HttpError(409, LAST_OWNER, "last_owner");
   await db.delete(extensionMembers).where(and(eq(extensionMembers.extensionId, ext.id), eq(extensionMembers.authorId, authorId)));
   if (ext.authorId === authorId) {
     const next = owners.find((o) => o.authorId !== authorId);
