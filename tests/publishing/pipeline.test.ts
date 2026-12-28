@@ -118,7 +118,7 @@ it("keeps the newest version's listing when an older one is approved after it", 
     await drain();
   }
   const ext = db.select().from(extensions).where(eq(extensions.slug, "late-older")).get()!;
-  expect(db.select().from(extensionVersions).where(eq(extensionVersions.extensionId, ext.id)).all().map((v) => v.version)).toEqual(["1.1.0", "1.0.0"]);
+  expect(db.select().from(extensionVersions).where(eq(extensionVersions.extensionId, ext.id)).all().map((v) => v.version).sort()).toEqual(["1.0.0", "1.1.0"]);
   expect(ext).toMatchObject({ description: "New text", iconPath: expect.stringMatching(/^media\/late-older\/icon-/) });
 });
 
