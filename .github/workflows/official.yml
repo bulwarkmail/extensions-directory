@@ -1,7 +1,7 @@
 name: Official extensions
 
 # Reserves, shows, approves or rejects the Bulwark organization's own plugins
-# on extensions.bulwarkmail.org. Started by hand, usually through
+# and themes on extensions.bulwarkmail.org. Started by hand, usually through
 # `npm run directory` in bulwarkmail/plugins. The directory accepts this
 # file only: from main, by workflow_dispatch, in this environment, started by
 # the super admin who allowed it under /admin/tokens (lib/official.ts). The
@@ -18,7 +18,7 @@ on:
         options: [show, approve, reject, reserve]
         default: show
       target:
-        description: "<plugin>@<version> or a submission id; for reserve, the plugin's folder"
+        description: "<plugin or theme>@<version> or a submission id; for reserve, its folder"
         type: string
         required: true
       sha256:

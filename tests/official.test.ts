@@ -1,4 +1,4 @@
-// Agents publishing the Bulwark organization's plugins (lib/official.ts). An
+// Agents publishing the Bulwark organization's plugins and themes (lib/official.ts). An
 // approval ships code into people's webmail, so most of this file is about
 // what is refused: another workflow, branch, event, environment or person, a
 // grant that ended, other authors' extensions, and another bundle than the
@@ -25,7 +25,7 @@ const { v2Routes } = await import("@/lib/api/v2");
 const { POST: PUBLISH } = await import("@/app/api/v2/publish/route");
 const { createSubmission } = await import("@/lib/publishing/submit");
 const { runOnce } = await import("@/lib/worker");
-const { GRANT_ID, grantState, PLUGINS, WORKFLOW } = await import("@/lib/official");
+const { GRANT_ID, grantState, PLUGINS, THEMES, WORKFLOW } = await import("@/lib/official");
 
 const ORG = "e1a8f4a1-9b4e-4568-afb7-d7e1cdf6afa4";
 const RUN = "https://github.com/bulwarkmail/extensions-directory/actions/runs/777";
@@ -108,6 +108,7 @@ beforeAll(async () => {
 beforeEach(() => {
   signOut();
   resetFakes();
+  addRepo(THEMES.repo, { info: { id: THEMES.repositoryId, ownerId: "266882946" } as never, commits: {} });
   db.delete(schema.rateLimits).run();
   db.update(schema.authors).set({ role: "super_admin", bannedAt: null }).where(eq(schema.authors.id, "linus")).run();
   setGrant({ revokedAt: null, expiresAt: new Date(Date.now() + 86_400_000) });
@@ -316,6 +317,21 @@ describe("reserving", () => {
     expect(db.select().from(schema.publishers).where(eq(schema.publishers.extensionId, extension("res-ok")!.id)).all()).toEqual([expect.objectContaining({
       repositoryId: PLUGINS.repositoryId, repositoryOwnerId: "266882946", workflowPath: ".github/workflows/publish.yml", environment: "extensions", subpath: "res-ok", allowedRefs: "tags", createdBy: "linus",
     })]);
+  });
+
+  it("takes a theme from the themes repository, and trusts only that one's workflow", async () => {
+    const commit = sha(commitNo++);
+    onMain("other");
+    const themes = (files: Record<string, unknown>) => addRepo(THEMES.repo, { info: { id: THEMES.repositoryId, ownerId: "266882946" } as never, refs: { main: commit }, commits: { [commit]: files as never } });
+    themes({ "res-theme/manifest.json": JSON.stringify({ id: "res-theme", name: "Res", version: "1.0.0", author: "B", description: "D", type: "theme", variants: ["light"] }) });
+    expect((await call("POST", "/extensions", { slug: "res-theme" })).status).toBe(201);
+    const ext = extension("res-theme")!;
+    expect(ext).toMatchObject({ authorId: ORG, type: "theme", pluginType: null, githubRepo: THEMES.repo, subpath: "res-theme" });
+    expect(db.select().from(schema.publishers).where(eq(schema.publishers.extensionId, ext.id)).all()).toEqual([expect.objectContaining({
+      repositoryId: THEMES.repositoryId, workflowPath: ".github/workflows/publish.yml", environment: "extensions", subpath: "res-theme", allowedRefs: "tags",
+    })]);
+    themes(Object.fromEntries(Object.entries(plainPlugin("res-hidden", "1.0.0")).map(([k, v]) => [`res-hidden/${k}`, v])));
+    expect((await call("POST", "/extensions", { slug: "res-hidden" })).code).toBe("bad_request");
   });
 
   it("leaves a taken name with its owner", async () => {

@@ -1,13 +1,13 @@
-// The Bulwark organization's own plugins, published by agents: reserve a new
+// The Bulwark organization's own plugins and themes, published by agents: reserve a new
 // one, read a submission, approve or reject it. The caller is the workflow
 // .github/workflows/official.yml of the directory's own repository, started
 // by hand with `gh workflow run` and signed in with GitHub OIDC like a trusted
 // publisher, so there is no secret to hand out. bulwarkmail/plugins has the
-// command for it (scripts/directory.mjs).
+// command for it (scripts/directory.mjs), for themes too.
 //
 // What a run may do hangs on one row of agent_grants, given by a super admin.
 // It acts for that person and under the same rules (lib/review.ts), and only
-// on plugins of the grant's organization that GitHub Actions submitted from
+// on extensions of the grant's organization that GitHub Actions submitted from
 // that organization's repositories. It runs out, and an admin can revoke it.
 // Nothing here skips the build, the checks or the signing: only a submission
 // that is waiting for review can be approved, and only by naming its bundle.
@@ -43,13 +43,15 @@ export const WORKFLOW = {
   environment: "official-extensions",
 };
 
-/** Where official plugins live, and the workflow there that submits them. */
+/** Where official plugins and themes live, and the workflow there that submits them. */
 export const PLUGINS = {
+  type: "plugin" as const,
   repo: "bulwarkmail/plugins",
   repositoryId: "1191052237",
   workflowPath: ".github/workflows/publish.yml",
   environment: "extensions",
 };
+export const THEMES = { ...PLUGINS, type: "theme" as const, repo: "bulwarkmail/themes", repositoryId: "1191052400" };
 
 interface Agent extends AgentDecision {
   org: typeof authors.$inferSelect;
@@ -144,21 +146,29 @@ function decidable(agent: Agent, ref: string) {
   return s;
 }
 
-/**
- * Reserves a plugin that exists on main of bulwarkmail/plugins for the
- * organization, and lets that repository's publish workflow submit it. Its
- * name and description come from its manifest.json there.
- */
-async function reserve(agent: Agent, slug: string, request: Request) {
+/** The manifest.json in the folder `slug` on main of one of the two repositories; null without one. */
+async function manifestOnMain(agent: Agent, from: typeof PLUGINS | typeof THEMES, slug: string) {
   const src = source("github.com");
-  const info = await src.repoInfo(PLUGINS.repo).catch(() => null);
-  if (!info) throw new HttpError(502, `Could not reach ${PLUGINS.repo} on GitHub`, "source_unavailable");
-  if (info.id !== PLUGINS.repositoryId || info.ownerId !== String(agent.org.githubId) || !info.isPublic) {
-    throw new HttpError(403, `${PLUGINS.repo} is not the organization's public repository`, "wrong_repository");
+  const info = await src.repoInfo(from.repo).catch(() => null);
+  if (!info) throw new HttpError(502, `Could not reach ${from.repo} on GitHub`, "source_unavailable");
+  if (info.id !== from.repositoryId || info.ownerId !== String(agent.org.githubId) || !info.isPublic) {
+    throw new HttpError(403, `${from.repo} is not the organization's public repository`, "wrong_repository");
   }
   const commit = await src.resolveRef(info.fullName, "main").catch(() => null);
   const raw = commit ? await src.file(info.fullName, commit, `${slug}/manifest.json`, 512 * 1024).catch(() => null) : null;
-  if (!raw) throw new HttpError(400, `No ${slug}/manifest.json on main of ${PLUGINS.repo}`, "no_manifest");
+  return raw && { from, info, raw };
+}
+
+/**
+ * Reserves a plugin that exists on main of bulwarkmail/plugins, or a theme on
+ * main of bulwarkmail/themes, for the organization, and lets that
+ * repository's publish workflow submit it. Its name and description come from
+ * its manifest.json there.
+ */
+async function reserve(agent: Agent, slug: string, request: Request) {
+  const found = await manifestOnMain(agent, PLUGINS, slug) ?? await manifestOnMain(agent, THEMES, slug);
+  if (!found) throw new HttpError(400, `No ${slug}/manifest.json on main of ${PLUGINS.repo} or ${THEMES.repo}`, "no_manifest");
+  const { from, info, raw } = found;
   let parsed: unknown = null;
   try {
     parsed = JSON.parse(raw.toString("utf8"));
@@ -167,14 +177,14 @@ async function reserve(agent: Agent, slug: string, request: Request) {
   if (!v.ok) throw new HttpError(400, `${slug}/manifest.json: ${v.error}`, "bad_manifest");
   const m = v.manifest;
   if (m.slug !== slug) throw new HttpError(400, `${slug}/manifest.json has the id "${m.slug}"`, "slug_mismatch");
-  if (m.type !== "plugin") throw new HttpError(400, "Only plugins can be reserved this way", "bad_request");
+  if (m.type !== from.type) throw new HttpError(400, `Only ${from.type}s can be reserved from ${from.repo}`, "bad_request");
   hit([LIMITS.agentReservations]);
   const publisher = {
     provider: "github" as const, repository: info.fullName, repositoryId: info.id, repositoryOwnerId: info.ownerId,
-    workflowPath: PLUGINS.workflowPath, environment: PLUGINS.environment, subpath: slug, allowedRefs: "tags" as const,
+    workflowPath: from.workflowPath, environment: from.environment, subpath: slug, allowedRefs: "tags" as const,
   };
   const { ext, row } = db.$client.transaction(() => {
-    const ext = reserveExtension(agent.org.id, { slug, name: m.displayName, description: m.description, type: "plugin", pluginType: m.pluginType, host: "github.com", repo: info.fullName, repoId: info.id, subpath: slug }, null);
+    const ext = reserveExtension(agent.org.id, { slug, name: m.displayName, description: m.description, type: m.type, pluginType: m.pluginType, host: "github.com", repo: info.fullName, repoId: info.id, subpath: slug }, null);
     // The repository's licence, for a manifest that names none.
     db.update(extensions).set({ license: "AGPL-3.0" }).where(eq(extensions.id, ext.id)).run();
     const row = db.insert(publishers).values({ ...publisher, id: crypto.randomUUID(), extensionId: ext.id, createdBy: agent.reviewerId }).returning().get();
@@ -194,7 +204,7 @@ export const officialRoutes: Route[] = [
     method: "POST", path: "/official/extensions", auth: null,
     handler: asAgent("reserve", async (agent, { request }) => {
       const slug = str((await readJson(request)).slug, "slug", { max: 64 })!;
-      if (!/^[a-z0-9][a-z0-9-]*[a-z0-9]$/.test(slug)) throw new HttpError(400, "slug must be the plugin's folder: lowercase letters, digits and dashes", "bad_request");
+      if (!/^[a-z0-9][a-z0-9-]*[a-z0-9]$/.test(slug)) throw new HttpError(400, "slug must be the plugin's or theme's folder: lowercase letters, digits and dashes", "bad_request");
       return ok(await reserve(agent, slug, request), 201);
     }),
   },

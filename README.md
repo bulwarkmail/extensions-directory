@@ -103,10 +103,10 @@ After changing `deploy/extdir-deploy.sh` or `deploy/extension-directory*.service
 `/usr/local/bin/extdir-deploy` and `/etc/systemd/system/` on the server by hand; the workflow does not
 update the script or the unit files.
 
-## Agents and official plugins
+## Agents and official plugins and themes
 
-Agents can publish the Bulwark organization's own plugins without a browser: reserve a new one, look
-through a submission, and approve or reject it. They start the workflow
+Agents can publish the Bulwark organization's own plugins and themes without a browser: reserve a new
+one, look through a submission, and approve or reject it. They start the workflow
 [`official.yml`](.github/workflows/official.yml), usually with `npm run directory` in
 [bulwarkmail/plugins](https://github.com/bulwarkmail/plugins#releasing). It signs in with GitHub OIDC, so
 the only thing needed is a GitHub CLI signed in as the person who allowed it. The rules are in
@@ -114,6 +114,7 @@ the only thing needed is a GitHub CLI signed in as the person who allowed it. Th
 
 - only this workflow file, from `main`, started by hand by that person, in the environment
   `official-extensions`;
+- only new plugins from `bulwarkmail/plugins` and new themes from `bulwarkmail/themes`;
 - only extensions the organization owns, and only versions its own publish workflow submitted;
 - only a submission that passed the build and the checks, named by the SHA-256 of the reviewed bundle;
 - the right runs for 180 days and ends early when an admin revokes it or its giver stops being a super
