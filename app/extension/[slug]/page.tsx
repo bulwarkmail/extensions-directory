@@ -56,13 +56,15 @@ function VersionTable({ rows, slug, siteUrl }: { rows: VersionRow[]; slug: strin
               <td className="dx-nowrap">{formatDate(v.publishedAt)}</td>
               <td className="dx-hide-sm">{v.changelog ? firstLine(v.changelog) : <span className="bw-muted">No notes</span>}</td>
               <td className="num dx-nowrap dx-hide-sm">{formatBytes(v.bundleSize)}</td>
-              <td className="dx-rowact dx-nowrap">
-                <a className="bw-link" href={installUrl(slug, v.version)}>
-                  Install<span className="sr-only"> version {v.version} on your Bulwark</span>
-                </a>
-                <a className="bw-link" href={`${siteUrl}/api/v1/bundle/${slug}/${v.version}`}>
-                  Download<span className="sr-only"> version {v.version}</span>
-                </a>
+              <td className="dx-nowrap">
+                <div className="dx-rowact">
+                  <a className="bw-link" href={installUrl(slug, v.version)}>
+                    Install<span className="sr-only"> version {v.version} on your Bulwark</span>
+                  </a>
+                  <a className="bw-link" href={`${siteUrl}/api/v1/bundle/${slug}/${v.version}`}>
+                    Download<span className="sr-only"> version {v.version}</span>
+                  </a>
+                </div>
               </td>
             </tr>
           ))}
