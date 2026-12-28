@@ -5,7 +5,7 @@
 import crypto from "crypto";
 import fs from "fs/promises";
 import path from "path";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/lib/db/client";
 import { extensions, extensionVersions, screenshots, submissions } from "@/lib/db/schema";
 import { validateManifest } from "@/lib/manifest";
@@ -17,7 +17,7 @@ import { resignHybrid } from "@/lib/signing/resign-hybrid";
 import { SigningKeyError } from "@/lib/signing/key-file";
 import { refreshLatest } from "@/lib/release-caches";
 import { servableVersions } from "@/lib/bundle-response";
-import { isPrerelease } from "@/lib/semver";
+import { compare, isPrerelease } from "@/lib/semver";
 import { audit, SYSTEM } from "@/lib/audit";
 import { queueNotification } from "@/lib/notify";
 import { assertActorAllowed, Forbidden } from "@/lib/auth/guard";
@@ -144,8 +144,12 @@ export async function publishSubmission(sub: Submission): Promise<void> {
       hybridSignedStatement: hybridSignature ? hybridStatement : null,
     }).run();
     db.update(submissions).set({ versionId }).where(eq(submissions.id, sub.id)).run();
+    // An older version approved late leaves the listing to the newer one that is out.
+    const overtaken = db.select({ version: extensionVersions.version }).from(extensionVersions)
+      .where(and(eq(extensionVersions.extensionId, ext.id), eq(extensionVersions.reviewStatus, "approved"), isNull(extensionVersions.yankedAt))).all()
+      .some((o) => compare(o.version, sub.version!) > 0 && (isPrerelease(sub.version!) || !isPrerelease(o.version)));
     // Text that arrived with the version was reviewed with it.
-    db.update(extensions).set({
+    if (!overtaken) db.update(extensions).set({
       name: manifest.displayName,
       description: manifest.description,
       type: manifest.type,
@@ -161,7 +165,7 @@ export async function publishSubmission(sub: Submission): Promise<void> {
       reservedAt: null,
       updatedAt: approvedAt,
     }).where(eq(extensions.id, ext.id)).run();
-    if (media.screenshots !== undefined) {
+    if (!overtaken && media.screenshots !== undefined) {
       db.delete(screenshots).where(eq(screenshots.extensionId, ext.id)).run();
       for (const [i, p] of moved.screenshots.entries()) db.insert(screenshots).values({ extensionId: ext.id, path: p, sortOrder: i }).run();
     }
