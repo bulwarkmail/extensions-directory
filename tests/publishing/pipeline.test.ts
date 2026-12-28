@@ -107,6 +107,21 @@ describe("a version from submission to publication", () => {
   });
 });
 
+it("keeps the newest version's listing when an older one is approved after it", async () => {
+  const at = (v: string, extra: Record<string, unknown>) => Object.fromEntries(Object.entries(plainPlugin("late-older", v, extra)).concat([["icon.svg", ICON]]));
+  addRepo("alice/late", { refs: { v1: sha(41), v2: sha(42) }, commits: { [sha(41)]: at("1.0.0", { description: "Old text" }), [sha(42)]: at("1.1.0", { description: "New text", icon: "icon.svg" }) } });
+  const ids = [];
+  for (const ref of ["v1", "v2"]) ids.push((await web("author-alice", ref, { repo: "alice/late", subpath: "" })).submission.id);
+  await drain();
+  for (const id of ids.reverse()) {
+    await approveSubmission(id, "staff", "Fine");
+    await drain();
+  }
+  const ext = db.select().from(extensions).where(eq(extensions.slug, "late-older")).get()!;
+  expect(db.select().from(extensionVersions).where(eq(extensionVersions.extensionId, ext.id)).all().map((v) => v.version).sort()).toEqual(["1.0.0", "1.1.0"]);
+  expect(ext).toMatchObject({ description: "New text", iconPath: expect.stringMatching(/^media\/late-older\/icon-/) });
+});
+
 describe("who may submit", () => {
   it("refuses another author's extension", async () => {
     addRepo("alice/plugins", { refs: { x: sha(3) }, commits: { [sha(3)]: { "jitsi-meet/manifest.json": plainPlugin("jitsi-meet", "9.0.0")["manifest.json"] } } });
