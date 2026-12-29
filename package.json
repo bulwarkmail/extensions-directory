@@ -28,7 +28,7 @@
     "lucide-react": "^0.468.0",
     "marked": "18.4.4",
     "next": "16.5.3",
-    "nodemailer": "10.6.7",
+    "nodemailer": "10.6.11",
     "react": "19.2.4",
     "react-dom": "19.2.4",
     "sanitize-html": "2.19.0",
