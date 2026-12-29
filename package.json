@@ -32,8 +32,7 @@
     "react": "19.2.4",
     "react-dom": "19.2.4",
     "sanitize-html": "2.19.0",
-    "sharp": "0.35.6",
-    "uuid": "^13.0.2"
+    "sharp": "0.35.6"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
@@ -42,7 +41,6 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@types/sanitize-html": "2.16.1",
-    "@types/uuid": "^10.0.0",
     "babel-plugin-react-compiler": "1.0.0",
     "drizzle-kit": "^0.31.11",
     "esbuild": "0.28.2",
