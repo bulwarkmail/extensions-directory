@@ -76,7 +76,6 @@ function inFlight(error: string | null, nowSec: number): boolean {
 export async function sendPending(limit = 20): Promise<number> {
   // Without SMTP nothing is sent or marked: the queue waits until it is set up.
   if (!getTransport()) return 0;
-  const nowSec = Math.floor(Date.now() / 1000);
   const rows = await db
     .select({ n: notifications, email: authors.email, notifyEmail: authors.notifyEmail, banned: authors.banned })
     .from(notifications)
@@ -86,6 +85,8 @@ export async function sendPending(limit = 20): Promise<number> {
     .limit(limit);
   let sent = 0;
   for (const { n, email, notifyEmail } of rows) {
+    // Per row: with a slow mail server the last one starts minutes after the first.
+    const nowSec = Math.floor(Date.now() / 1000);
     if (inFlight(n.error, nowSec)) continue;
     // Claim the row atomically so overlapping workers never send the same notification twice.
     const claimed = db
@@ -105,6 +106,9 @@ export async function sendPending(limit = 20): Promise<number> {
     const message = renderMessage(n.kind, n.payload);
     let error: string | null = null;
     try {
+      // Only with the first try, so a mail that is tried again calls no webhook twice, and
+      // a mail server that is down holds none back. deliverWebhooks never throws.
+      if (n.attempts === 0) await deliverWebhooks(n.authorId, n.kind, n.payload);
       const t = getTransport();
       if (message && email && notifyEmail && t) {
         await t.sendMail({ from: process.env.MAIL_FROM || "Bulwark Extensions <noreply@bulwarkmail.org>", to: email, subject: message.subject, text: `${message.text}\n-- \nBulwark Extensions. Change email settings at ${SITE()}/dashboard/settings\n` });
@@ -112,9 +116,6 @@ export async function sendPending(limit = 20): Promise<number> {
       } else if (message && notifyEmail && !email) {
         error = "no email address";
       }
-      // Run webhooks after SMTP succeeds (deliverWebhooks never throws) so an
-      // SMTP retry never fires duplicate webhook deliveries.
-      await deliverWebhooks(n.authorId, n.kind, n.payload);
     } catch (err) {
       error = err instanceof Error ? err.message : String(err);
       await db.update(notifications).set({ error }).where(eq(notifications.id, n.id));

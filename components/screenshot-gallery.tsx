@@ -45,6 +45,7 @@ export function ScreenshotGallery({ pictures }: { pictures: GalleryPicture[] }) 
               rel="noopener noreferrer"
               className="dx-shot"
               onClick={(e) => {
+                if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
                 e.preventDefault();
                 setOpen(i);
               }}

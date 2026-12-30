@@ -40,7 +40,7 @@ describe("sendPending", () => {
     expect(sent).toEqual(["jitsi-meet 2.1.0 is published"]);
   });
 
-  it("does not fire webhooks twice when SMTP fails and retries", async () => {
+  it("calls webhooks once and at once, also when the mail server refuses the first try", async () => {
     await queueNotification("author-alice", "submission.approved", { slug: "jitsi-meet", version: "2.2.0", submissionId: "s3" });
     const spy = vi.spyOn(webhooksMod, "deliverWebhooks").mockResolvedValue(undefined);
     let tries = 0;
@@ -53,7 +53,7 @@ describe("sendPending", () => {
     } as never);
     try {
       expect(await sendPending()).toBe(0);
-      expect(spy).toHaveBeenCalledTimes(0);
+      expect(spy).toHaveBeenCalledTimes(1);
       expect(await sendPending()).toBe(1);
       expect(spy).toHaveBeenCalledTimes(1);
     } finally {
