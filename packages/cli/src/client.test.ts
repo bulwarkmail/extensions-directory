@@ -36,6 +36,19 @@ describe("submit", () => {
     await expect(submit({ directory: "https://ext.test", token: "bwx_t" })).rejects.toMatchObject({ status: 403, code: "wrong_workflow", message: expect.stringContaining("not a trusted publisher") });
   });
 
+  it("gives up on an answer that starts and never ends", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal("fetch", async (_url: string, init: RequestInit) =>
+        new Response(new ReadableStream({ start: (c) => init.signal!.addEventListener("abort", () => c.error(new DOMException("aborted", "AbortError"))) })));
+      const failed = expect(submit({ directory: "https://ext.test", token: "bwx_t" })).rejects.toMatchObject({ code: "timeout" });
+      await vi.advanceTimersByTimeAsync(31_000);
+      await failed;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("rejects invalid directory URLs and non-JSON 200 responses clearly", async () => {
     await expect(submit({ directory: "not-a-url", token: "bwx_t" })).rejects.toMatchObject({ code: "invalid_input" });
     await expect(submit({ directory: "ftp://ext.test", token: "bwx_t" })).rejects.toMatchObject({ code: "invalid_input" });
