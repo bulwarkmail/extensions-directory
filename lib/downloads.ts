@@ -2,7 +2,7 @@
 // fetches a bundle to preview it and again to install it, or a retrying
 // client, counts once. Raw rows (with a salted IP hash) are pruned after 90
 // days by the worker; the per-day and per-version counts stay.
-import { and, eq, gte, sql } from "drizzle-orm";
+import { and, eq, gte, lt, sql } from "drizzle-orm";
 import { db } from "./db/client";
 import { downloadDaily, downloadStats, extensions, extensionVersions } from "./db/schema";
 import { clientIp, hashIp } from "./audit";
@@ -10,10 +10,11 @@ import { clientIp, hashIp } from "./audit";
 export function recordDownload(request: Request, extensionId: string, versionId: string, now = new Date()): boolean {
   const ipHash = hashIp(clientIp(request)) ?? "unknown";
   const dayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const nextDayStart = new Date(dayStart.getTime() + 86_400_000);
   const day = dayStart.toISOString().slice(0, 10);
   return db.$client.transaction(() => {
     const seen = db.select({ id: downloadStats.id }).from(downloadStats)
-      .where(and(eq(downloadStats.versionId, versionId), eq(downloadStats.ipHash, ipHash), gte(downloadStats.downloadedAt, dayStart))).get();
+      .where(and(eq(downloadStats.versionId, versionId), eq(downloadStats.ipHash, ipHash), gte(downloadStats.downloadedAt, dayStart), lt(downloadStats.downloadedAt, nextDayStart))).get();
     if (seen) return false;
     db.insert(downloadStats).values({ extensionId, versionId, ipHash, userAgent: request.headers.get("user-agent")?.slice(0, 200) ?? null, downloadedAt: now }).run();
     db.insert(downloadDaily).values({ versionId, day, count: 1 })
