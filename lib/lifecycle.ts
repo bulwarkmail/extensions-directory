@@ -185,20 +185,32 @@ const LAST_OWNER = "An extension needs an owner; add another owner first";
 export async function addMember(ext: Ext, githubLogin: string, role: "owner" | "maintainer", actor: Actor, request?: Request) {
   const [a] = accountsByLogin(githubLogin);
   if (!a) throw new HttpError(404, `${githubLogin} has not signed in to the directory yet`, "not_found");
-  if (role !== "owner" && isLastOwner(ext, a.id)) throw new HttpError(409, LAST_OWNER, "last_owner");
-  await db.insert(extensionMembers).values({ extensionId: ext.id, authorId: a.id, role, addedBy: actor.id ?? null })
-    .onConflictDoUpdate({ target: [extensionMembers.extensionId, extensionMembers.authorId], set: { role } });
+  if (a.bannedAt || a.banned) throw new HttpError(409, `${githubLogin} is banned`, "conflict");
+  db.$client.transaction(() => {
+    const cur = db.select().from(extensions).where(eq(extensions.id, ext.id)).get() ?? ext;
+    if (role !== "owner" && isLastOwner(cur, a.id)) throw new HttpError(409, LAST_OWNER, "last_owner");
+    db.insert(extensionMembers).values({ extensionId: ext.id, authorId: a.id, role, addedBy: actor.id ?? null })
+      .onConflictDoUpdate({ target: [extensionMembers.extensionId, extensionMembers.authorId], set: { role } }).run();
+    if (role !== "owner" && cur.authorId === a.id) {
+      const next = db.select({ authorId: extensionMembers.authorId }).from(extensionMembers)
+        .where(and(eq(extensionMembers.extensionId, ext.id), eq(extensionMembers.role, "owner"))).get();
+      if (next) db.update(extensions).set({ authorId: next.authorId }).where(eq(extensions.id, ext.id)).run();
+    }
+  }).immediate();
   await audit(actor, "member.add", { kind: "extension", id: ext.id }, { slug: ext.slug, login: a.githubLogin, role }, request);
 }
 
 export async function removeMember(ext: Ext, authorId: string, actor: Actor, request?: Request) {
-  const owners = db.select().from(extensionMembers).where(and(eq(extensionMembers.extensionId, ext.id), eq(extensionMembers.role, "owner"))).all();
-  if (isLastOwner(ext, authorId)) throw new HttpError(409, LAST_OWNER, "last_owner");
-  await db.delete(extensionMembers).where(and(eq(extensionMembers.extensionId, ext.id), eq(extensionMembers.authorId, authorId)));
-  if (ext.authorId === authorId) {
-    const next = owners.find((o) => o.authorId !== authorId);
-    if (next) await db.update(extensions).set({ authorId: next.authorId }).where(eq(extensions.id, ext.id));
-  }
+  db.$client.transaction(() => {
+    const cur = db.select().from(extensions).where(eq(extensions.id, ext.id)).get() ?? ext;
+    if (isLastOwner(cur, authorId)) throw new HttpError(409, LAST_OWNER, "last_owner");
+    db.delete(extensionMembers).where(and(eq(extensionMembers.extensionId, ext.id), eq(extensionMembers.authorId, authorId))).run();
+    if (cur.authorId === authorId) {
+      const next = db.select({ authorId: extensionMembers.authorId }).from(extensionMembers)
+        .where(and(eq(extensionMembers.extensionId, ext.id), eq(extensionMembers.role, "owner"))).get();
+      if (next) db.update(extensions).set({ authorId: next.authorId }).where(eq(extensions.id, ext.id)).run();
+    }
+  }).immediate();
   await audit(actor, "member.remove", { kind: "extension", id: ext.id }, { slug: ext.slug, authorId }, request);
 }
 
