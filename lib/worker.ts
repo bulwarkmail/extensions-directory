@@ -59,13 +59,29 @@ export async function runOnce(): Promise<boolean> {
 
 export async function recoverLeases(): Promise<void> {
   const stale = new Date(Date.now() - LEASE_MS);
+  const now = new Date();
   // A crashed build gets one more try.
   await db.update(submissions).set({ status: "queued", claimedAt: null })
     .where(and(eq(submissions.status, "building"), lt(submissions.claimedAt, stale), lt(submissions.attempts, 2)));
-  await db.update(submissions).set({ status: "build_failed", claimedAt: null, error: "The build stopped responding twice", finishedAt: new Date() })
-    .where(and(eq(submissions.status, "building"), lt(submissions.claimedAt, stale)));
-  // A publish that died half way is safe to repeat (files are content-checked).
-  db.$client.prepare("update submissions set claimed_at = null where status = 'publishing' and claimed_at < ?").run(Math.floor(stale.getTime() / 1000));
+  await db.update(submissions).set({ status: "dry_run_failed", claimedAt: null, error: "The build stopped responding twice", finishedAt: now })
+    .where(and(eq(submissions.status, "building"), eq(submissions.dryRun, true), lt(submissions.claimedAt, stale)));
+  const failedBuilds = db.update(submissions).set({ status: "build_failed", claimedAt: null, error: "The build stopped responding twice", finishedAt: now })
+    .where(and(eq(submissions.status, "building"), eq(submissions.dryRun, false), lt(submissions.claimedAt, stale)))
+    .returning({ id: submissions.id, authorId: submissions.authorId, slug: submissions.slug, version: submissions.version }).all();
+  for (const sub of failedBuilds) {
+    await queueNotification(sub.authorId, "submission.build_failed", { submissionId: sub.id, slug: sub.slug, version: sub.version, error: "The build stopped responding twice" });
+  }
+  // A publish that died half way is safe to repeat once (files are content-checked);
+  // after two crashes it goes back to review instead of looping forever.
+  await db.update(submissions).set({ claimedAt: null })
+    .where(and(eq(submissions.status, "publishing"), lt(submissions.claimedAt, stale), lt(submissions.attempts, 2)));
+  const failedPublishes = db.update(submissions)
+    .set({ status: "awaiting_review", claimedAt: null, error: "Publishing failed: worker stopped responding twice" })
+    .where(and(eq(submissions.status, "publishing"), lt(submissions.claimedAt, stale)))
+    .returning({ id: submissions.id }).all();
+  for (const sub of failedPublishes) {
+    await audit(SYSTEM, "submission.publish_failed", { kind: "submission", id: sub.id }, { error: "worker stopped responding twice", expected: false });
+  }
 }
 
 export async function housekeeping(now = new Date()): Promise<void> {
