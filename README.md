@@ -83,7 +83,7 @@ the last five releases and ten database backups. `data/` and `keys/` live in
 so a change needs a restart of both.
 
 Authors get their mail from `MAIL_FROM` through `SMTP_HOST`, `SMTP_USER` and `SMTP_PASSWORD`, at most
-`MAIL_HOURLY_LIMIT` (60) an hour. The rest waits in the queue, and `0` stops sending. Without
+`MAIL_HOURLY_LIMIT` (60) an hour and a third of that to one author. The rest waits in the queue, and `0` stops sending. Without
 `SMTP_HOST` everything waits.
 
 In production the web app needs three keys of its own in that file, each made with
