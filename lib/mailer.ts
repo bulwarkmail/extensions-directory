@@ -16,6 +16,8 @@ const RETRY_PREFIX = "retry:";
 /** Wait after the first, second, ... failed try. The mail server's own limits last an hour. */
 const RETRY_WAIT_SEC = [300, 1200, 4800, 19200];
 const DEFAULT_HOURLY_LIMIT = 60;
+/** The mail server drops a client that connects more than five times a second. */
+let pauseMs = 1000;
 
 type Payload = Record<string, unknown>;
 
@@ -74,6 +76,7 @@ function getTransport(): Transporter | null {
 /** For tests. */
 export function setTransport(t: Transporter | null): void {
   transport = t;
+  pauseMs = 0;
 }
 
 function inFlight(error: string | null, nowSec: number): boolean {
@@ -145,6 +148,7 @@ export async function sendPending(limit = 20): Promise<number> {
       if (n.attempts === 0) await deliverWebhooks(n.authorId, n.kind, n.payload);
       const t = getTransport();
       if (message && email && notifyEmail && t) {
+        if (sent && pauseMs) await new Promise((r) => setTimeout(r, pauseMs));
         await t.sendMail({
           from: process.env.MAIL_FROM || "Bulwark Extensions <extensions@bulwarkmail.org>",
           to: email,
