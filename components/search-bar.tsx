@@ -30,6 +30,8 @@ export function SearchBar({ placeholder = "Search plugins and themes", onField =
   return (
     <form
       role="search"
+      method="get"
+      action="/search"
       className={`dx-searchform${onField ? " dx-searchform-field" : ""}`}
       onSubmit={(e) => {
         e.preventDefault();
@@ -44,6 +46,7 @@ export function SearchBar({ placeholder = "Search plugins and themes", onField =
         </label>
         <input
           id="home-search"
+          name="q"
           type="search"
           className="bw-input"
           value={query}

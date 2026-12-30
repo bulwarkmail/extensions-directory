@@ -133,6 +133,30 @@ export function NavHeader() {
             </Link>
           </nav>
         ) : null}
+
+        <noscript>
+          <details className="bw-nav-phone bw-nav-noscript">
+            <summary className="bw-nav-noscript-toggle">Menu</summary>
+            <nav className="bw-nav-menu" aria-label="Main">
+              {navLinks.map((l) =>
+                l.external ? (
+                  <a key={l.href} href={l.href} target="_blank" rel="noopener noreferrer">
+                    {l.label}
+                  </a>
+                ) : (
+                  <a key={l.href} href={l.href}>
+                    {l.label}
+                  </a>
+                )
+              )}
+              <a href="/search">Search</a>
+              <a href={signInHref(pathname)}>Sign in</a>
+              <a href="/submit" className="bw-btn">
+                Submit an extension
+              </a>
+            </nav>
+          </details>
+        </noscript>
       </div>
     </header>
   );

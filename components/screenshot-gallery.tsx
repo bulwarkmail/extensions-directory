@@ -39,10 +39,20 @@ export function ScreenshotGallery({ pictures }: { pictures: GalleryPicture[] }) 
       <div className="dx-shots">
         {pictures.map((p, i) => (
           <figure key={p.key}>
-            <button type="button" className="dx-shot" onClick={() => setOpen(i)} aria-label={`Open ${p.alt} larger`}>
+            <a
+              href={p.src}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="dx-shot"
+              onClick={(e) => {
+                e.preventDefault();
+                setOpen(i);
+              }}
+              aria-label={`Open ${p.alt} larger`}
+            >
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={p.src} alt={p.alt} loading="lazy" />
-            </button>
+            </a>
             {p.caption ? <figcaption>{p.caption}</figcaption> : null}
           </figure>
         ))}
