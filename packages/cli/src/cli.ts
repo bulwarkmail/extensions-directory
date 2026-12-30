@@ -24,10 +24,11 @@ function args(argv: string[]) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a.startsWith("--")) {
-      const [k, v] = a.slice(2).split("=", 2);
-      if (v !== undefined) flags[k] = v;
-      else if (argv[i + 1] && !argv[i + 1].startsWith("--")) flags[k] = argv[++i];
-      else flags[k] = true;
+      const restFlag = a.slice(2);
+      const eq = restFlag.indexOf("=");
+      if (eq !== -1) flags[restFlag.slice(0, eq)] = restFlag.slice(eq + 1);
+      else if (argv[i + 1] && !argv[i + 1].startsWith("--")) flags[restFlag] = argv[++i];
+      else flags[restFlag] = true;
     } else rest.push(a);
   }
   return { flags, rest };
@@ -54,7 +55,14 @@ async function validate(dir: string): Promise<number> {
     console.error(`No manifest.json in ${dir}`);
     return 1;
   }
-  const v = validateManifest(JSON.parse(Buffer.from(manifestBytes).toString("utf8")));
+  let rawManifest: unknown;
+  try {
+    rawManifest = JSON.parse(Buffer.from(manifestBytes).toString("utf8"));
+  } catch {
+    console.error("manifest.json is not valid JSON");
+    return 1;
+  }
+  const v = validateManifest(rawManifest);
   if (!v.ok) {
     console.error(`manifest.json: ${v.error}`);
     return 1;
@@ -63,7 +71,15 @@ async function validate(dir: string): Promise<number> {
   let files: Map<string, Uint8Array>;
   let note: string;
   const pkg = tree.get("package.json");
-  const hasBuild = !!pkg && typeof JSON.parse(Buffer.from(pkg).toString("utf8"))?.scripts?.build === "string";
+  let hasBuild = false;
+  if (pkg) {
+    try {
+      hasBuild = typeof JSON.parse(Buffer.from(pkg).toString("utf8"))?.scripts?.build === "string";
+    } catch {
+      console.error("package.json is not valid JSON");
+      return 1;
+    }
+  }
   try {
     if (hasBuild) {
       // The directory runs npm ci --ignore-scripts && npm run build itself;
