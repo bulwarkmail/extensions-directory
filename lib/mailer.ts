@@ -9,6 +9,8 @@ import { deliverWebhooks } from "./webhooks";
 
 const SITE = () => process.env.NEXT_PUBLIC_SITE_URL || "https://extensions.bulwarkmail.org";
 const MAX_ATTEMPTS = 5;
+const SENDING_PREFIX = "sending:";
+const SENDING_LEASE_SEC = 300;
 
 type Payload = Record<string, unknown>;
 
@@ -65,6 +67,12 @@ export function setTransport(t: Transporter | null): void {
   transport = t;
 }
 
+function inFlight(error: string | null, nowSec: number): boolean {
+  if (!error || !error.startsWith(SENDING_PREFIX)) return false;
+  const started = Number(error.slice(SENDING_PREFIX.length));
+  return Number.isFinite(started) && started <= nowSec + 60 && nowSec - started < SENDING_LEASE_SEC;
+}
+
 export async function sendPending(limit = 20): Promise<number> {
   // Without SMTP nothing is sent or marked: the queue waits until it is set up.
   if (!getTransport()) return 0;
@@ -77,10 +85,30 @@ export async function sendPending(limit = 20): Promise<number> {
     .limit(limit);
   let sent = 0;
   for (const { n, email, notifyEmail } of rows) {
+    // Per row: with a slow mail server the last one starts minutes after the first.
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (inFlight(n.error, nowSec)) continue;
+    // Claim the row atomically so overlapping workers never send the same notification twice.
+    const claimed = db
+      .update(notifications)
+      .set({ attempts: n.attempts + 1, error: `${SENDING_PREFIX}${nowSec}` })
+      .where(
+        and(
+          eq(notifications.id, n.id),
+          isNull(notifications.sentAt),
+          eq(notifications.attempts, n.attempts),
+          n.error === null ? isNull(notifications.error) : eq(notifications.error, n.error)
+        )
+      )
+      .run();
+    if (claimed.changes !== 1) continue;
+
     const message = renderMessage(n.kind, n.payload);
     let error: string | null = null;
     try {
-      await deliverWebhooks(n.authorId, n.kind, n.payload);
+      // Only with the first try, so a mail that is tried again calls no webhook twice, and
+      // a mail server that is down holds none back. deliverWebhooks never throws.
+      if (n.attempts === 0) await deliverWebhooks(n.authorId, n.kind, n.payload);
       const t = getTransport();
       if (message && email && notifyEmail && t) {
         await t.sendMail({ from: process.env.MAIL_FROM || "Bulwark Extensions <noreply@bulwarkmail.org>", to: email, subject: message.subject, text: `${message.text}\n-- \nBulwark Extensions. Change email settings at ${SITE()}/dashboard/settings\n` });
@@ -90,10 +118,10 @@ export async function sendPending(limit = 20): Promise<number> {
       }
     } catch (err) {
       error = err instanceof Error ? err.message : String(err);
-      await db.update(notifications).set({ attempts: n.attempts + 1, error }).where(eq(notifications.id, n.id));
+      await db.update(notifications).set({ error }).where(eq(notifications.id, n.id));
       continue;
     }
-    await db.update(notifications).set({ sentAt: new Date(), attempts: n.attempts + 1, error }).where(eq(notifications.id, n.id));
+    await db.update(notifications).set({ sentAt: new Date(), error }).where(eq(notifications.id, n.id));
   }
   return sent;
 }

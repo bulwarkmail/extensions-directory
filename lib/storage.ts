@@ -21,25 +21,28 @@ function resolveUpload(relativePath: string): string | null {
   return full.startsWith(root + path.sep) ? full : null;
 }
 
+export function bundleRelPath(slug: string, version: string): string {
+  const safeSlug = sanitizeFilename(slug);
+  const safeVersion = sanitizeFilename(version);
+  return `bundles/${safeSlug}/${safeVersion}/${safeSlug}-${safeVersion}.zip`;
+}
+
 // Bundle storage: /data/uploads/bundles/{slug}/{version}/{slug}-{version}.zip
 export async function storeBundleFile(
   slug: string,
   version: string,
   data: Buffer
 ): Promise<{ path: string; sha256: string; size: number }> {
-  const safeSlug = sanitizeFilename(slug);
-  const safeVersion = sanitizeFilename(version);
-  const dir = path.join(UPLOADS_DIR, "bundles", safeSlug, safeVersion);
-  await ensureDir(dir);
-
-  const filename = `${safeSlug}-${safeVersion}.zip`;
-  const filePath = path.join(dir, filename);
+  const relPath = bundleRelPath(slug, version);
+  const filePath = resolveUpload(relPath);
+  if (!filePath) throw new Error(`Invalid bundle path: ${relPath}`);
+  await ensureDir(path.dirname(filePath));
   await fs.writeFile(filePath, data);
 
   const sha256 = crypto.createHash("sha256").update(data).digest("hex");
 
   return {
-    path: `bundles/${safeSlug}/${safeVersion}/${filename}`,
+    path: relPath,
     sha256,
     size: data.length,
   };

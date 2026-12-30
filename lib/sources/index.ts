@@ -239,7 +239,12 @@ export function parseRepoUrl(input: string): { host: SourceHost; repo: string; r
   if (url.protocol !== "https:") return null;
   const host = url.hostname as SourceHost;
   if (!(host in SOURCES)) return null;
-  const parts = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
+  let parts: string[];
+  try {
+    parts = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
+  } catch {
+    return null;
+  }
   let repoParts: string[];
   let rest: string[] = [];
   if (host === "gitlab.com") {

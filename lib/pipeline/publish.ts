@@ -10,7 +10,7 @@ import { db } from "@/lib/db/client";
 import { extensions, extensionVersions, screenshots, submissions } from "@/lib/db/schema";
 import { validateManifest } from "@/lib/manifest";
 import { grantOf } from "@/lib/webmail-compat/grants";
-import { getStoredFile, storeBundleFile, storeMedia } from "@/lib/storage";
+import { bundleRelPath, getStoredFile, storeBundleFile, storeMedia } from "@/lib/storage";
 import { onlineSigner, releaseStatement } from "@/lib/signing";
 import { onlineHybridSigner, releaseStatementV2, RELEASE_CONTEXT } from "@/lib/signing/hybrid";
 import { resignHybrid } from "@/lib/signing/resign-hybrid";
@@ -52,7 +52,7 @@ export async function publishSubmission(sub: Submission): Promise<void> {
   if (sha256 !== sub.artifactSha256) throw new PublishError("The staged bundle changed since it was built");
 
   // Never replace a published file: a version's bytes are fixed forever.
-  const existing = await getStoredFile(`bundles/${ext.slug}/${sub.version}/${ext.slug}-${sub.version}.zip`);
+  const existing = await getStoredFile(bundleRelPath(ext.slug, sub.version));
   if (existing && crypto.createHash("sha256").update(existing).digest("hex") !== sha256) {
     throw new PublishError(`A different bundle for ${ext.slug} ${sub.version} is already stored`);
   }

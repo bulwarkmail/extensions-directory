@@ -4,7 +4,7 @@
 // and moved), then real submissions, then dry runs.
 import fs from "fs/promises";
 import path from "path";
-import { and, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { db } from "./db/client";
 import { authors, downloadStats, extensions, oidcTokenUses, rateLimits, submissions } from "./db/schema";
 import { processSubmission } from "./pipeline/process";
@@ -59,13 +59,29 @@ export async function runOnce(): Promise<boolean> {
 
 export async function recoverLeases(): Promise<void> {
   const stale = new Date(Date.now() - LEASE_MS);
+  const now = new Date();
   // A crashed build gets one more try.
   await db.update(submissions).set({ status: "queued", claimedAt: null })
     .where(and(eq(submissions.status, "building"), lt(submissions.claimedAt, stale), lt(submissions.attempts, 2)));
-  await db.update(submissions).set({ status: "build_failed", claimedAt: null, error: "The build stopped responding twice", finishedAt: new Date() })
-    .where(and(eq(submissions.status, "building"), lt(submissions.claimedAt, stale)));
-  // A publish that died half way is safe to repeat (files are content-checked).
-  db.$client.prepare("update submissions set claimed_at = null where status = 'publishing' and claimed_at < ?").run(Math.floor(stale.getTime() / 1000));
+  await db.update(submissions).set({ status: "dry_run_failed", claimedAt: null, error: "The build stopped responding twice", finishedAt: now })
+    .where(and(eq(submissions.status, "building"), eq(submissions.dryRun, true), lt(submissions.claimedAt, stale)));
+  const failedBuilds = db.update(submissions).set({ status: "build_failed", claimedAt: null, error: "The build stopped responding twice", finishedAt: now })
+    .where(and(eq(submissions.status, "building"), eq(submissions.dryRun, false), lt(submissions.claimedAt, stale)))
+    .returning({ id: submissions.id, authorId: submissions.authorId, slug: submissions.slug, version: submissions.version }).all();
+  for (const sub of failedBuilds) {
+    await queueNotification(sub.authorId, "submission.build_failed", { submissionId: sub.id, slug: sub.slug, version: sub.version, error: "The build stopped responding twice" });
+  }
+  // A publish that died half way is safe to repeat once (files are content-checked);
+  // after two crashes it goes back to review instead of looping forever.
+  await db.update(submissions).set({ claimedAt: null })
+    .where(and(eq(submissions.status, "publishing"), lt(submissions.claimedAt, stale), lt(submissions.attempts, 2)));
+  const failedPublishes = db.update(submissions)
+    .set({ status: "awaiting_review", claimedAt: null, error: "Publishing failed: worker stopped responding twice" })
+    .where(and(eq(submissions.status, "publishing"), lt(submissions.claimedAt, stale)))
+    .returning({ id: submissions.id }).all();
+  for (const sub of failedPublishes) {
+    await audit(SYSTEM, "submission.publish_failed", { kind: "submission", id: sub.id }, { error: "worker stopped responding twice", expected: false });
+  }
 }
 
 export async function housekeeping(now = new Date()): Promise<void> {
@@ -103,14 +119,17 @@ export async function housekeeping(now = new Date()): Promise<void> {
     if (open) continue;
     const age = now.getTime() - ext.reservedAt!.getTime();
     if (age > 90 * DAY) {
-      db.$client.transaction(() => {
+      const deleted = db.$client.transaction(() => {
         db.delete(submissions).where(eq(submissions.extensionId, ext.id)).run();
-        db.delete(extensions).where(eq(extensions.id, ext.id)).run();
+        return db.delete(extensions).where(eq(extensions.id, ext.id)).run().changes;
       })();
+      if (deleted !== 1) continue;
       await audit(SYSTEM, "extension.release_reservation", { kind: "extension", id: ext.id }, { slug: ext.slug });
       await queueNotification(ext.authorId, "reservation.released", { slug: ext.slug });
     } else if (age > 83 * DAY && !ext.reservationWarnedAt) {
-      await db.update(extensions).set({ reservationWarnedAt: now }).where(eq(extensions.id, ext.id));
+      const warned = db.update(extensions).set({ reservationWarnedAt: now })
+        .where(and(eq(extensions.id, ext.id), isNull(extensions.reservationWarnedAt))).run();
+      if (warned.changes !== 1) continue;
       await queueNotification(ext.authorId, "reservation.expiring", { slug: ext.slug, releaseOn: new Date(ext.reservedAt!.getTime() + 90 * DAY).toISOString().slice(0, 10) });
     }
   }

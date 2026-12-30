@@ -75,7 +75,7 @@ export async function approveSubmission(id: string, reviewerId: string, notes: s
     throw err;
   }
   const res = db.update(submissions)
-    .set({ status: "publishing", reviewedBy: reviewerId, reviewerId: legacyReviewerId(reviewerId), reviewRun: opts.agent?.run ?? null, reviewNotes: notes, reviewedAt: new Date(), claimedAt: null, error: null })
+    .set({ status: "publishing", attempts: 0, reviewedBy: reviewerId, reviewerId: legacyReviewerId(reviewerId), reviewRun: opts.agent?.run ?? null, reviewNotes: notes, reviewedAt: new Date(), claimedAt: null, error: null })
     .where(and(eq(submissions.id, id), eq(submissions.status, "awaiting_review"),
       opts.artifactSha256 !== undefined ? eq(submissions.artifactSha256, opts.artifactSha256) : undefined)).run();
   if (res.changes !== 1) {

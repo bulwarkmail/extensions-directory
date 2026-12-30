@@ -454,6 +454,18 @@ h3 {
     gap: 8px;
   }
 }
+.bw-nav-noscript {
+  padding-bottom: 12px;
+}
+.bw-nav-noscript-toggle {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 12px;
+  font-size: var(--bw-small);
+  border: 1px solid var(--bw-control);
+  border-radius: var(--bw-radius-control);
+  cursor: pointer;
+}
 @media (min-width: 1141px) {
   .bw-nav-phone {
     display: none;
@@ -669,6 +681,7 @@ a.bw-tile:hover {
   font-size: var(--bw-small);
   background: var(--bw-surface);
   border-left: 3px solid var(--bw-control);
+  overflow-wrap: anywhere;
 }
 .bw-note b,
 .bw-note strong {
@@ -2016,6 +2029,7 @@ a.dx-rows-name:hover {
   font-size: 16px;
   line-height: 1.6;
   color: var(--bw-text);
+  overflow-wrap: anywhere;
 }
 .ext-prose > :first-child {
   margin-top: 0;
@@ -2204,6 +2218,21 @@ a.dx-rows-name:hover {
   margin: 0 0 16px;
   padding: 0 0 0 16px;
   border-left: 3px solid var(--bw-rule);
+  overflow-wrap: anywhere;
+}
+.dx-card .bw-tile-title,
+.dx-card .bw-tile-text,
+.dx-dhero-title .bw-h1,
+.dx-dhero-desc,
+.dx-rows-name,
+.dx-rows-meta {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+  .bw-icode {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 .dx-action {
   display: inline-flex;

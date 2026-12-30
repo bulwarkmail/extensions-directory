@@ -66,8 +66,9 @@ export function listExtensions(opts: ListOptions) {
   if (opts.featured !== undefined) where.push(eq(extensions.featured, opts.featured));
   if (opts.tag) where.push(sql`exists (select 1 from json_each(${extensions.tags}) where json_each.value = ${opts.tag})`);
   if (opts.author) where.push(eq(authors.githubLogin, opts.author));
-  if (opts.q) {
-    const p = `%${opts.q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
+  const q = opts.q?.trim();
+  if (q) {
+    const p = `%${q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
     where.push(or(sql`${extensions.name} like ${p} escape '\\'`, sql`${extensions.description} like ${p} escape '\\'`, sql`${extensions.slug} like ${p} escape '\\'`)!);
   }
   const dir = opts.order === "asc" ? asc : desc;
