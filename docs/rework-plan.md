@@ -1221,11 +1221,8 @@ plan above, this list wins.
 
 ## 21. Still open
 
-1. **Mail.** Stalwart's license is at its 50-account limit, so
-   `noreply@bulwarkmail.org` could not be created. Notifications queue up
-   (nothing is lost) until `SMTP_HOST`, `SMTP_USER` and `SMTP_PASSWORD` are
-   set in `.env`. The vault item "Bulwark Extensions – noreply@bulwarkmail.org"
-   holds a generated password for the account once a seat is free.
+1. **Mail.** Done: it goes out from `extensions@bulwarkmail.org`, an address of
+   the Bulwark inbox (README, "Deploying").
 2. **A first real publish** needs a person: sign in, add a trusted publisher
    on an extension, push a tag. Everything up to that point is tested.
 3. **npm**: `@bulwarkmail/extension-cli` is not published (no npm account
