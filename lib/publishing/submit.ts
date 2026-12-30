@@ -54,24 +54,25 @@ export async function createSubmission(req: SubmitRequest): Promise<SubmitResult
   }
   if (!info) throw new HttpError(400, `Repository ${req.repo} does not exist on ${req.host}`, "repo_not_found");
   if (!info.isPublic) throw new HttpError(400, `Repository ${req.repo} is not public`, "repo_private");
+  const repo = info.fullName;
 
   // An API token submits for review what is in the repository's tags, branches
   // and default branch.
   const own = req.via === "token" && !req.dryRun;
-  const commit = req.commit ?? (await (own ? resolveOwnRef(src, req.repo, req.ref, info.defaultBranch) : src.resolveRef(req.repo, req.ref)).catch((err) => {
+  const commit = req.commit ?? (await (own ? resolveOwnRef(src, repo, req.ref, info.defaultBranch) : src.resolveRef(repo, req.ref)).catch((err) => {
     if (own) throw new HttpError(502, `Could not reach ${req.host}: ${err instanceof Error ? err.message : String(err)}`, "source_unavailable");
     return null;
   }));
   if (!commit || !/^[0-9a-f]{40}$/.test(commit)) {
     throw new HttpError(400, own
-      ? `"${req.ref}" is not a tag or branch of ${req.repo}, nor a commit on ${info.defaultBranch}. With an API token, send the name of the tag or branch as ref, for example "v1.2.0" (GitHub Actions: github.ref_name, GitLab CI: $CI_COMMIT_TAG).`
-      : `"${req.ref}" is not a branch, tag or commit of ${req.repo}`, "bad_ref");
+      ? `"${req.ref}" is not a tag or branch of ${repo}, nor a commit on ${info.defaultBranch}. With an API token, send the name of the tag or branch as ref, for example "v1.2.0" (GitHub Actions: github.ref_name, GitLab CI: $CI_COMMIT_TAG).`
+      : `"${req.ref}" is not a branch, tag or commit of ${repo}`, "bad_ref");
   }
 
   const manifestPath = req.subpath ? `${req.subpath}/manifest.json` : "manifest.json";
   let raw: Buffer | null;
   try {
-    raw = await src.file(req.repo, commit, manifestPath, 512 * 1024);
+    raw = await src.file(repo, commit, manifestPath, 512 * 1024);
   } catch (err) {
     throw new HttpError(502, `Could not read ${manifestPath}: ${err instanceof SourceError ? err.message : String(err)}`, "source_unavailable");
   }
@@ -96,8 +97,12 @@ export async function createSubmission(req: SubmitRequest): Promise<SubmitResult
   if (!ext) {
     if (!req.allowCreate) throw new HttpError(404, `No extension "${manifest.slug}" here yet. Create it in the dashboard first.`, "not_found");
     if (req.dryRun) throw new HttpError(400, `Create "${manifest.slug}" in the dashboard before running a dry run`, "not_found");
-    ext = reserveExtension(req.authorId, { slug: manifest.slug, name: manifest.displayName, description: manifest.description, type: manifest.type, pluginType: manifest.pluginType, host: req.host, repo: req.repo, repoId: info.id, subpath: req.subpath });
+    ext = reserveExtension(req.authorId, { slug: manifest.slug, name: manifest.displayName, description: manifest.description, type: manifest.type, pluginType: manifest.pluginType, host: req.host, repo, repoId: info.id, subpath: req.subpath });
     await audit(req.actor, "extension.reserve", { kind: "extension", id: ext.id }, { slug: ext.slug }, req.request);
+  } else if (req.via === "oidc" && req.ciClaims?.repository_id && String(req.ciClaims.repository_id) !== info.id) {
+    throw new HttpError(409, `Repository ${repo} no longer matches the repository ID in the CI token.`, "repo_changed");
+  } else if (req.via !== "oidc" && ext.sourceHost === req.host && ext.sourceRepoId && info.id !== ext.sourceRepoId) {
+    throw new HttpError(409, `Repository ${repo} is not the repository (${ext.githubRepo}) this extension was registered with. Update the source in the dashboard if you moved it.`, "repo_changed");
   }
   await assertActorAllowed(req.authorId, ext.id);
 
@@ -111,7 +116,7 @@ export async function createSubmission(req: SubmitRequest): Promise<SubmitResult
   }
 
   const limits: Limit[] = req.dryRun
-    ? [LIMITS.dryRunPerAuthor(req.authorId), LIMITS.dryRunPerRepo(`${req.host}/${req.repo}`)]
+    ? [LIMITS.dryRunPerAuthor(req.authorId), LIMITS.dryRunPerRepo(`${req.host}/${repo}`)]
     : [LIMITS.publishPerExtension(ext.id), isBulwarkOrg(ext.authorId) ? LIMITS.publishBulwark(ext.authorId) : LIMITS.publishPerAuthor(req.authorId)];
   hit(limits);
   const queued = db.select({ n: sql<number>`count(*)` }).from(submissions).where(eq(submissions.status, "queued")).get()!.n;
