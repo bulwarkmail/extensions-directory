@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { seed } from "@/tests/fixtures/seed";
 import { db } from "./db/client";
@@ -8,6 +8,11 @@ import * as webhooksMod from "./webhooks";
 import { renderMessage, sendPending, setTransport } from "./mailer";
 
 beforeAll(seed);
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
+const later = (minutes: number) => vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + minutes * 60_000 });
 
 describe("sendPending", () => {
   it("keeps notifications queued while SMTP is not set up", async () => {
@@ -54,11 +59,41 @@ describe("sendPending", () => {
     try {
       expect(await sendPending()).toBe(0);
       expect(spy).toHaveBeenCalledTimes(1);
+      expect(await sendPending()).toBe(0);
+      expect(tries).toBe(1);
+      later(6);
       expect(await sendPending()).toBe(1);
       expect(spy).toHaveBeenCalledTimes(1);
     } finally {
       spy.mockRestore();
     }
+  });
+
+  it("keeps to the hourly limit and sends the rest an hour later", async () => {
+    vi.stubEnv("MAIL_HOURLY_LIMIT", "3");
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    later(240);
+    for (let i = 0; i < 5; i++) await queueNotification("author-alice", "submission.approved", { slug: "jitsi-meet", version: `3.0.${i}` });
+    let sent = 0;
+    setTransport({ sendMail: async () => { sent++; return {}; } } as never);
+    expect(await sendPending(2)).toBe(2);
+    expect(await sendPending()).toBe(1);
+    expect(await sendPending()).toBe(0);
+    later(61);
+    expect(await sendPending()).toBe(2);
+    expect(sent).toBe(5);
+  });
+
+  it("asks a mail server that does not answer once a run, and goes on when it refuses only one mail", async () => {
+    later(600);
+    for (let i = 0; i < 3; i++) await queueNotification("author-alice", "submission.approved", { slug: "jitsi-meet", version: `4.0.${i}` });
+    let tries = 0;
+    setTransport({ sendMail: async () => { tries++; throw new Error("connect ETIMEDOUT"); } } as never);
+    expect(await sendPending()).toBe(0);
+    expect(tries).toBe(1);
+    setTransport({ sendMail: async () => { if (++tries === 2) throw Object.assign(new Error("452 later"), { responseCode: 452 }); return {}; } } as never);
+    expect(await sendPending()).toBe(1);
+    expect(tries).toBe(3);
   });
 
   it("has a message for every kind it queues", () => {

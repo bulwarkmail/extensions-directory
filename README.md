@@ -82,6 +82,10 @@ the last five releases and ten database backups. `data/` and `keys/` live in
 `/etc/bulwarkmail/extension-directory.env`, which only root reads. systemd hands them to the services,
 so a change needs a restart of both.
 
+Authors get their mail from `MAIL_FROM` through `SMTP_HOST`, `SMTP_USER` and `SMTP_PASSWORD`, at most
+`MAIL_HOURLY_LIMIT` (60) an hour. The rest waits in the queue, and `0` stops sending. Without
+`SMTP_HOST` everything waits.
+
 In production the web app needs three keys of its own in that file, each made with
 `openssl rand -hex 32`: `AUTHOR_SESSION_SECRET` seals the session cookie, `TOKEN_PEPPER` keys the stored
 hashes of API tokens and `IP_HASH_SALT` keys the stored hashes of client addresses. When one of them is

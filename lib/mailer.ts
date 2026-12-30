@@ -1,7 +1,8 @@
 // Sends queued notifications (lib/notify.ts) by email and to webhooks. Runs
 // in the worker. Email goes to the address GitHub reports as the author's
-// verified primary address, from MAIL_FROM through SMTP_*.
-import { and, asc, eq, isNull, lt } from "drizzle-orm";
+// verified primary address, from MAIL_FROM through SMTP_*, and never more than
+// MAIL_HOURLY_LIMIT an hour: what is over it waits in the queue.
+import { and, asc, count, eq, gt, isNull, lt, sql } from "drizzle-orm";
 import nodemailer, { type Transporter } from "nodemailer";
 import { db } from "./db/client";
 import { authors, notifications } from "./db/schema";
@@ -11,6 +12,10 @@ const SITE = () => process.env.NEXT_PUBLIC_SITE_URL || "https://extensions.bulwa
 const MAX_ATTEMPTS = 5;
 const SENDING_PREFIX = "sending:";
 const SENDING_LEASE_SEC = 300;
+const RETRY_PREFIX = "retry:";
+/** Wait after the first, second, ... failed try. The mail server's own limits last an hour. */
+const RETRY_WAIT_SEC = [300, 1200, 4800, 19200];
+const DEFAULT_HOURLY_LIMIT = 60;
 
 type Payload = Record<string, unknown>;
 
@@ -56,6 +61,10 @@ function getTransport(): Transporter | null {
         host,
         port: Number(process.env.SMTP_PORT || 465),
         secure: (process.env.SMTP_PORT || "465") === "465",
+        // The worker builds nothing while it waits for the mail server.
+        connectionTimeout: 15_000,
+        greetingTimeout: 15_000,
+        socketTimeout: 30_000,
         auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASSWORD } : undefined,
       })
     : null;
@@ -73,16 +82,41 @@ function inFlight(error: string | null, nowSec: number): boolean {
   return Number.isFinite(started) && started <= nowSec + 60 && nowSec - started < SENDING_LEASE_SEC;
 }
 
+function hourlyLimit(): number {
+  const raw = process.env.MAIL_HOURLY_LIMIT?.trim();
+  return raw && /^\d+$/.test(raw) ? Number(raw) : DEFAULT_HOURLY_LIMIT;
+}
+
+/** How many may still go out in this hour. */
+function sendsLeft(): number {
+  const hourAgo = new Date(Date.now() - 3600_000);
+  const sent = db.select({ n: count() }).from(notifications).where(gt(notifications.sentAt, hourAgo)).get()?.n ?? 0;
+  return Math.max(0, hourlyLimit() - sent);
+}
+
 export async function sendPending(limit = 20): Promise<number> {
   // Without SMTP nothing is sent or marked: the queue waits until it is set up.
   if (!getTransport()) return 0;
+  // A failed try waits for its time in the query, so it never takes the place of one that is due.
+  const due = and(
+    isNull(notifications.sentAt),
+    lt(notifications.attempts, MAX_ATTEMPTS),
+    sql`(${notifications.error} is null or substr(${notifications.error}, 1, ${RETRY_PREFIX.length}) <> ${RETRY_PREFIX}
+      or cast(substr(${notifications.error}, ${RETRY_PREFIX.length + 1}) as integer) <= ${Math.floor(Date.now() / 1000)})`
+  );
+  const left = sendsLeft();
+  if (left === 0) {
+    const waiting = db.select({ n: count() }).from(notifications).where(due).get()?.n ?? 0;
+    if (waiting) console.warn(`mail: ${hourlyLimit()} an hour reached, ${waiting} waiting`);
+    return 0;
+  }
   const rows = await db
     .select({ n: notifications, email: authors.email, notifyEmail: authors.notifyEmail, banned: authors.banned })
     .from(notifications)
     .innerJoin(authors, eq(authors.id, notifications.authorId))
-    .where(and(isNull(notifications.sentAt), lt(notifications.attempts, MAX_ATTEMPTS)))
+    .where(due)
     .orderBy(asc(notifications.createdAt))
-    .limit(limit);
+    .limit(Math.min(limit, left));
   let sent = 0;
   for (const { n, email, notifyEmail } of rows) {
     // Per row: with a slow mail server the last one starts minutes after the first.
@@ -111,14 +145,25 @@ export async function sendPending(limit = 20): Promise<number> {
       if (n.attempts === 0) await deliverWebhooks(n.authorId, n.kind, n.payload);
       const t = getTransport();
       if (message && email && notifyEmail && t) {
-        await t.sendMail({ from: process.env.MAIL_FROM || "Bulwark Extensions <noreply@bulwarkmail.org>", to: email, subject: message.subject, text: `${message.text}\n-- \nBulwark Extensions. Change email settings at ${SITE()}/dashboard/settings\n` });
+        await t.sendMail({
+          from: process.env.MAIL_FROM || "Bulwark Extensions <extensions@bulwarkmail.org>",
+          to: email,
+          subject: message.subject,
+          text: `${message.text}\n-- \nBulwark Extensions. Replies reach the Bulwark team.\nChange email settings at ${SITE()}/dashboard/settings\n`,
+          // Keeps out-of-office replies away.
+          headers: { "Auto-Submitted": "auto-generated" },
+        });
         sent++;
       } else if (message && notifyEmail && !email) {
         error = "no email address";
       }
     } catch (err) {
       error = err instanceof Error ? err.message : String(err);
-      await db.update(notifications).set({ error }).where(eq(notifications.id, n.id));
+      const wait = RETRY_WAIT_SEC[n.attempts];
+      const stored = wait === undefined ? error : `${RETRY_PREFIX}${Math.floor(Date.now() / 1000) + wait}:${error}`;
+      await db.update(notifications).set({ error: stored }).where(eq(notifications.id, n.id));
+      // No answer at all: the next ones would only wait for the same server.
+      if (!(err as { responseCode?: number }).responseCode) break;
       continue;
     }
     await db.update(notifications).set({ sentAt: new Date(), error }).where(eq(notifications.id, n.id));
