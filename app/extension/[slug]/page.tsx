@@ -61,7 +61,7 @@ function VersionTable({ rows, slug, siteUrl }: { rows: VersionRow[]; slug: strin
                   <a className="bw-link" href={installUrl(slug, v.version)}>
                     Install<span className="sr-only"> version {v.version} on your Bulwark</span>
                   </a>
-                  <a className="bw-link" href={`${siteUrl}/api/v1/bundle/${slug}/${v.version}`}>
+                  <a className="bw-link" href={`${siteUrl}/api/v1/bundle/${slug}/${encodeURIComponent(v.version)}`}>
                     Download<span className="sr-only"> version {v.version}</span>
                   </a>
                 </div>
@@ -87,7 +87,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     return { title: "Extension — BulwarkMail Extensions" };
   }
 
-  if (!ext) return { title: "Extension Not Found" };
+  if (!ext || (ext.status !== "approved" && ext.status !== "archived")) return { title: "Extension Not Found" };
 
   const ogTitle = `${ext.name} — Bulwark Extensions`;
   const description = ext.description;
@@ -123,7 +123,7 @@ export default async function ExtensionDetailPage({ params }: Props) {
     notFound();
   }
 
-  if (!extension || extension.status !== "approved") {
+  if (!extension || (extension.status !== "approved" && extension.status !== "archived")) {
     notFound();
   }
 
@@ -185,7 +185,7 @@ export default async function ExtensionDetailPage({ params }: Props) {
               <>
                 <div className="bw-btns">
                   <InstallButton slug={extension.slug} />
-                  <a href={`${siteUrl}/api/v1/bundle/${extension.slug}/${latestVersion.version}`} className="bw-btn bw-btn-ghost">
+                  <a href={`${siteUrl}/api/v1/bundle/${extension.slug}/${encodeURIComponent(latestVersion.version)}`} className="bw-btn bw-btn-ghost">
                     Download
                     <Download size={16} {...ICON} />
                   </a>
@@ -204,6 +204,11 @@ export default async function ExtensionDetailPage({ params }: Props) {
       </header>
 
       <div className="bw-w dx-sec">
+        {extension.status === "archived" ? (
+          <p className="bw-note bw-note-warning">
+            This extension is archived by its author. Existing versions stay available, and it is no longer listed in search.
+          </p>
+        ) : null}
         {extension.deprecatedAt ? (
           <p className="bw-note bw-note-warning">
             This extension is deprecated{extension.deprecationMessage ? `: ${extension.deprecationMessage}` : "."}
@@ -266,7 +271,9 @@ export default async function ExtensionDetailPage({ params }: Props) {
                   <p style={{ whiteSpace: "pre-wrap" }}>{r.body}</p>
                 </blockquote>
               ))}
-              {user ? (
+              {extension.status === "archived" ? (
+                <p className="bw-help">Archived extensions can&apos;t be rated.</p>
+              ) : user ? (
                 <RateForm slug={extension.slug} />
               ) : account?.noAuthor === "no_github" ? (
                 <p className="bw-help">Rating needs GitHub linked to your Bulwark account. <a className="bw-link" href={SECURITY_URL}>Link GitHub</a>, then <a className="bw-link" href={signInHref(`/extension/${extension.slug}`)}>sign in again</a>.</p>

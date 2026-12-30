@@ -16,16 +16,25 @@ interface Props {
   params: Promise<{ slug: string; version: string }>;
 }
 
+function safeDecode(raw: string): string | null {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+}
+
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug, version } = await params;
-  return { title: `${slug} ${decodeURIComponent(version)}` };
+  return { title: `${slug} ${safeDecode(version) ?? version}` };
 }
 
 export const dynamic = "force-dynamic";
 
 export default async function VersionPage({ params }: Props) {
   const { slug, version: raw } = await params;
-  const version = decodeURIComponent(raw);
+  const version = safeDecode(raw);
+  if (version === null) notFound();
   const row = extensionBySlug(slug);
   if (!row || (row.e.status !== "approved" && row.e.status !== "archived")) notFound();
   const v = (releasesOf([row.e.id]).get(row.e.id) ?? []).find((x) => x.version === version);
