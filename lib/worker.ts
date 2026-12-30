@@ -4,7 +4,7 @@
 // and moved), then real submissions, then dry runs.
 import fs from "fs/promises";
 import path from "path";
-import { and, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { db } from "./db/client";
 import { authors, downloadStats, extensions, oidcTokenUses, rateLimits, submissions } from "./db/schema";
 import { processSubmission } from "./pipeline/process";
@@ -103,14 +103,17 @@ export async function housekeeping(now = new Date()): Promise<void> {
     if (open) continue;
     const age = now.getTime() - ext.reservedAt!.getTime();
     if (age > 90 * DAY) {
-      db.$client.transaction(() => {
+      const deleted = db.$client.transaction(() => {
         db.delete(submissions).where(eq(submissions.extensionId, ext.id)).run();
-        db.delete(extensions).where(eq(extensions.id, ext.id)).run();
+        return db.delete(extensions).where(eq(extensions.id, ext.id)).run().changes;
       })();
+      if (deleted !== 1) continue;
       await audit(SYSTEM, "extension.release_reservation", { kind: "extension", id: ext.id }, { slug: ext.slug });
       await queueNotification(ext.authorId, "reservation.released", { slug: ext.slug });
     } else if (age > 83 * DAY && !ext.reservationWarnedAt) {
-      await db.update(extensions).set({ reservationWarnedAt: now }).where(eq(extensions.id, ext.id));
+      const warned = db.update(extensions).set({ reservationWarnedAt: now })
+        .where(and(eq(extensions.id, ext.id), isNull(extensions.reservationWarnedAt))).run();
+      if (warned.changes !== 1) continue;
       await queueNotification(ext.authorId, "reservation.expiring", { slug: ext.slug, releaseOn: new Date(ext.reservedAt!.getTime() + 90 * DAY).toISOString().slice(0, 10) });
     }
   }

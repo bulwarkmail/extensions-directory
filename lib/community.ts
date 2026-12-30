@@ -124,7 +124,9 @@ export async function updateAdvisory(id: string, patch: Partial<AdvisoryInput> &
   const next = { affected: patch.affected ?? cur.affected, fixedIn: patch.fixedIn === undefined ? cur.fixedIn : patch.fixedIn, severity: patch.severity ?? cur.severity, summary: patch.summary ?? cur.summary, details: patch.details ?? cur.details };
   checkAdvisory(next);
   const publishNow = patch.publish && !cur.publishedAt;
-  await db.update(advisories).set({ ...next, severity: next.severity as "low", updatedAt: new Date(), ...(publishNow ? { publishedAt: new Date() } : {}), ...(patch.withdraw ? { withdrawnAt: new Date() } : {}) }).where(eq(advisories.id, id));
+  const res = db.update(advisories).set({ ...next, severity: next.severity as "low", updatedAt: new Date(), ...(publishNow ? { publishedAt: new Date() } : {}), ...(patch.withdraw ? { withdrawnAt: new Date() } : {}) })
+    .where(publishNow ? and(eq(advisories.id, id), isNull(advisories.publishedAt)) : eq(advisories.id, id)).run();
+  if (publishNow && res.changes !== 1) return;
   await audit(actor, patch.withdraw ? "advisory.withdraw" : publishNow ? "advisory.publish" : "advisory.update", { kind: "advisory", id }, { ...patch }, request);
   if (publishNow) {
     const ext = db.select().from(extensions).where(eq(extensions.id, cur.extensionId)).get()!;
